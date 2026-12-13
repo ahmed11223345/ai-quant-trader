@@ -34,7 +34,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("📈 AI Quant Trading Terminal")
-st.caption("منصة التحليل الكمي والذكاء الاصطناعي الفورية | مدعومة بنموذج Gemini 2.5 Flash-Lite")
+st.caption("منصة التحليل الكمي والذكاء الاصطناعي الفورية")
 
 # 2. جلب مفتاح API تلقائياً من Secrets
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
@@ -83,24 +83,20 @@ def fetch_and_analyze(symbol, per, inter):
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     
-    # حساب المتوسطات المتحركة
     df['EMA_20'] = df['Close'].ewm(span=20, adjust=False).mean()
     df['EMA_50'] = df['Close'].ewm(span=50, adjust=False).mean()
     
-    # حساب مؤشر القوة النسبية RSI
     delta = df['Close'].diff()
     gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
     rs = gain / loss
     df['RSI'] = 100 - (100 / (1 + rs))
     
-    # حساب الماكد MACD
     ema12 = df['Close'].ewm(span=12, adjust=False).mean()
     ema26 = df['Close'].ewm(span=26, adjust=False).mean()
     df['MACD'] = ema12 - ema26
     df['Signal'] = df['MACD'].ewm(span=9, adjust=False).mean()
     
-    # حساب مؤشر التقلب ATR لإدارة المخاطر
     high_low = df['High'] - df['Low']
     high_close = np.abs(df['High'] - df['Close'].shift())
     low_close = np.abs(df['Low'] - df['Close'].shift())
@@ -109,6 +105,44 @@ def fetch_and_analyze(symbol, per, inter):
     df['ATR'] = true_range.rolling(14).mean()
     
     return df
+
+# دالة لاختيار أفضل نموذج متاح تلقائياً في حسابك
+def generate_ai_analysis(key, prompt_text):
+    client = genai.Client(api_key=key)
+    # قائمة النماذج بالترتيب من الأحدث للأقدم
+    candidate_models = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-flash-latest"
+    ]
+    
+    # محاولة جلب النماذج المتاحة فعلياً من حسابك أولاً
+    try:
+        available = []
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            if "gemini" in name and "flash" in name and "tts" not in name and "image" not in name:
+                available.append(name)
+        if available:
+            candidate_models = available + candidate_models
+    except Exception:
+        pass
+
+    last_err = ""
+    for model_name in dict.fromkeys(candidate_models):
+        try:
+            res = client.models.generate_content(
+                model=model_name,
+                contents=prompt_text
+            )
+            return res.text, model_name
+        except Exception as e:
+            last_err = str(e)
+            continue
+    raise RuntimeError(last_err)
 
 # 5. زر التشغيل وعرض التحليل
 if st.button("🚀 تشغيل التحليل الكمي بالذكاء الاصطناعي", type="primary"):
@@ -130,14 +164,12 @@ if st.button("🚀 تشغيل التحليل الكمي بالذكاء الاص�
         signal_val = float(last['Signal'])
         atr_val = float(last['ATR'])
         
-        # عرض البطاقات السريعة
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("السعر الحالي", f"{current_price:,.2f}", f"{price_change:+.2f}%")
         m2.metric("مؤشر RSI (14)", f"{rsi_val:.1f}", "تشبع شرائي" if rsi_val > 70 else ("تشبع بيعي" if rsi_val < 30 else "متوازن"))
         m3.metric("الاتجاه (EMA 20/50)", "صاعد 🟢" if ema20_val > ema50_val else "هابط 🔴")
         m4.metric("الزخم (MACD)", "إيجابي" if macd_val > signal_val else "سلبي")
         
-        # استدعاء الذكاء الاصطناعي Gemini 2.5 Flash-Lite
         prompt = f"""
         أنت محلل مالي كمي محترف (Quantitative Trader). حلل البيانات الفنية التالية للأصل ({selected_asset_name}) على إطار ({selected_tf_name}):
         - السعر الحالي: {current_price:.4f}
@@ -154,17 +186,12 @@ if st.button("🚀 تشغيل التحليل الكمي بالذكاء الاص�
         """
         
         try:
-            client = genai.Client(api_key=api_key)
-            response = client.models.generate_content(
-                model="gemini-2.5-flash-lite",
-                contents=prompt
-            )
-            st.subheader("🧠 توصية الذكاء الاصطناعي")
-            st.info(response.text)
+            analysis_text, used_model = generate_ai_analysis(api_key, prompt)
+            st.subheader(f"🧠 توصية الذكاء الاصطناعي ({used_model})")
+            st.info(analysis_text)
         except Exception as e:
             st.error(f"خطأ في الاتصال بنموذج Gemini: {e}")
             
-        # رسم الشارت التفاعلي
         st.subheader("📊 الرسم البياني الفني")
         fig = go.Figure()
         fig.add_trace(go.Candlestick(
