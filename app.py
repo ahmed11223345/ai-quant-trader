@@ -23,16 +23,18 @@ st.markdown("""
         background: linear-gradient(145deg, #111827 0%, #1e293b 100%);
         border: 2px solid #3b82f6;
         border-radius: 12px;
-        padding: 20px;
+        padding: 18px;
         margin-top: 12px;
         margin-bottom: 18px;
         color: #f8fafc;
+        direction: rtl;
+        text-align: right;
     }
     .stButton>button {
         width: 100%;
-        border-radius: 8px;
+        border-radius: 10px;
         font-weight: bold;
-        height: 48px;
+        min-height: 52px;
         font-size: 16px;
     }
 </style>
@@ -46,39 +48,39 @@ if not api_key:
 ASSETS = {
     "الذهب (Gold XAU/USD)": {
         "ticker": "GC=F", "tv_url": "https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD",
-        "search_query": "Gold XAUUSD price news Fed interest rates inflation geopolitical today"
+        "search_query": "Gold XAUUSD live price news Fed interest rates inflation geopolitical today"
     },
     "النفط الخام (Crude Oil WTI)": {
         "ticker": "CL=F", "tv_url": "https://www.tradingview.com/chart/?symbol=TVC:USOIL",
-        "search_query": "Crude Oil WTI price news OPEC geopolitical supply inventory today"
+        "search_query": "Crude Oil WTI live price news OPEC geopolitical supply inventory today"
     },
     "اليورو / دولار (EUR/USD)": {
         "ticker": "EURUSD=X", "tv_url": "https://www.tradingview.com/chart/?symbol=FX:EURUSD",
-        "search_query": "EURUSD forex news ECB Fed economic calendar today"
+        "search_query": "EURUSD live price forex news ECB Fed economic calendar today"
     },
     "الجنيه الإسترليني / دولار (GBP/USD)": {
         "ticker": "GBPUSD=X", "tv_url": "https://www.tradingview.com/chart/?symbol=FX:GBPUSD",
-        "search_query": "GBPUSD forex news Bank of England Fed economic calendar today"
+        "search_query": "GBPUSD live price forex news Bank of England Fed economic calendar today"
     },
     "الدولار / ين ياباني (USD/JPY)": {
         "ticker": "JPY=X", "tv_url": "https://www.tradingview.com/chart/?symbol=FX:USDJPY",
-        "search_query": "USDJPY forex news Bank of Japan Fed yields economic calendar today"
+        "search_query": "USDJPY live price forex news Bank of Japan Fed yields economic calendar today"
     },
     "بيتكوين (Bitcoin BTC/USD)": {
         "ticker": "BTC-USD", "tv_url": "https://www.tradingview.com/chart/?symbol=BINANCE:BTCUSDT",
-        "search_query": "Bitcoin BTC price news ETF inflows Fed macro crypto today"
+        "search_query": "Bitcoin BTC live price news ETF inflows Fed macro crypto today"
     },
     "إيثيريوم (Ethereum ETH/USD)": {
         "ticker": "ETH-USD", "tv_url": "https://www.tradingview.com/chart/?symbol=BINANCE:ETHUSDT",
-        "search_query": "Ethereum ETH price news ETF crypto market today"
+        "search_query": "Ethereum ETH live price news ETF crypto market today"
     },
     "مؤشر ناسداك (NASDAQ 100)": {
         "ticker": "NQ=F", "tv_url": "https://www.tradingview.com/chart/?symbol=CAPITALCOM:US100",
-        "search_query": "NASDAQ 100 stock market news Fed inflation tech stocks today"
+        "search_query": "NASDAQ 100 live price stock market news Fed inflation tech stocks today"
     },
     "سهم إنفيديا (NVIDIA)": {
         "ticker": "NVDA", "tv_url": "https://www.tradingview.com/chart/?symbol=NASDAQ:NVDA",
-        "search_query": "NVIDIA NVDA stock news AI chips earnings analyst today"
+        "search_query": "NVIDIA NVDA live stock price news AI chips earnings analyst today"
     }
 }
 
@@ -89,12 +91,8 @@ with col_a:
     selected_asset_name = st.selectbox("🎯 اختر الأصل المالي:", list(ASSETS.keys()))
     asset_info = ASSETS[selected_asset_name]
 with col_b:
-    st.write("")
-    st.write("")
     live_stream_mode = st.checkbox("🔴 تحديث السعر تلقائياً", value=False)
 with col_c:
-    st.write("")
-    st.write("")
     st.link_button("📈 شارت TradingView", asset_info["tv_url"])
 
 with st.expander("🛡️ الحارس الذكي لصفقة مفتوحة حالياً", expanded=False):
@@ -104,11 +102,11 @@ with st.expander("🛡️ الحارس الذكي لصفقة مفتوحة حال
     with g_col2:
         entry_price_input = st.number_input("سعر دخولك:", min_value=0.0, value=0.0, format="%.4f")
 
-@st.cache_data(ttl=20)
+@st.cache_data(ttl=25)
 def fetch_single_asset(ticker):
     try:
-        df = yf.Ticker(ticker).history(period="2d", interval="5m")
-        if df is None or len(df) < 15:
+        df = yf.Ticker(ticker).history(period="5d", interval="15m")
+        if df is None or len(df) < 10:
             return None
         df['EMA_20'] = df['Close'].ewm(span=20, adjust=False).mean()
         df['EMA_50'] = df['Close'].ewm(span=50, adjust=False).mean()
@@ -134,26 +132,103 @@ def fetch_single_asset(ticker):
             "ema20": float(last['EMA_20']),
             "ema50": float(last['EMA_50']),
             "mfi": float(last['MFI']) if not np.isnan(last['MFI']) else 50.0,
-            "rel_vol": float(last['Rel_Vol'])
+            "rel_vol": float(last['Rel_Vol']) if not np.isnan(last['Rel_Vol']) else 1.0
         }
     except Exception:
         return None
 
-def get_available_gemini_models(client):
-    available = []
-    try:
-        for m in client.models.list():
-            name = getattr(m, "name", "")
-            if "gemini" in name.lower():
-                clean_name = name.replace("models/", "")
-                if any(x in clean_name for x in ["flash", "pro"]) and not any(x in clean_name for x in ["vision", "embedding", "aqa", "imagen", "veo", "audio", "tts"]):
-                    available.append(clean_name)
-    except Exception:
-        pass
-    # ترتيب الأفضلية مع إبقاء الأسماء القياسية كاحتياط
-    preferred = [m for m in available if "flash" in m] + [m for m in available if "pro" in m]
-    fallback = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
-    return list(dict.fromkeys(preferred + fallback))
-
 if "saved_report" not in st.session_state:
     st.session_state["saved_report"] = ""
+if "saved_asset" not in st.session_state:
+    st.session_state["saved_asset"] = ""
+
+# 1. الزر الأحمر الرئيسي يظهر دائماً في الأعلى ولا يختفي أبداً
+if st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary"):
+    with st.spinner("⏳ جاري البحث في أخبار اليوم والمفكرة الاقتصادية وتحليل السوق..."):
+        client = genai.Client(api_key=api_key)
+        now_utc = datetime.now(timezone.utc)
+        saudi_time = f"{now_utc.strftime('%Y-%m-%d')} | {(now_utc.hour + 3) % 24:02d}:{now_utc.minute:02d} بتوقيت مكة"
+        
+        temp_data = fetch_single_asset(asset_info["ticker"])
+        if temp_data:
+            tech_context = f"السعر الحالي={temp_data['price']:.4f}، الاتجاه={'صاعد' if temp_data['ema20']>temp_data['ema50'] else 'هابط'}، تدفق السيولة MFI={temp_data['mfi']:.0f}/100."
+        else:
+            tech_context = "ابحث عن السعر الحالي المباشر من جوجل لأن البث الرقمي متوقف مؤقتاً."
+
+        guardian_note = ""
+        if trade_status != "لا توجد صفقة مفتوحة":
+            guardian_note = f"⚠️ تنبيه: المستخدم لديه حالياً {trade_status} بسعر دخول {entry_price_input}. ابدأ ردك بقسم `### 🚨 قرار الحارس لصفقتك المفتوحة` وأخبره هل يستمر أم يغلق فوراً."
+
+        prompt = f"""
+        أنت مستشار تداول كمي. الوقت: {saudi_time}. الأصل: {selected_asset_name}.
+        استخدم **بحث جوجل (Google Search)** للبحث عن: `{asset_info['search_query']}` وأخبار **المفكرة الاقتصادية والسياسية اليوم**.
+        {guardian_note}
+        البيانات الفنية: {tech_context}
+
+        اكتب التقرير بالعربية بالهيكل التالي فقط:
+        ### 1. 🚦 القرار النهائي ونسبة الاحتمال
+        - **التوصية:** (اشتري الآن 🟢 / بيع الآن 🔴 / انتظر 🟡) | **نسبة الاحتمال:** (نسبة دقيقة)
+        ### 2. 📅 المفكرة الاقتصادية والأخبار الحية اليوم
+        - أهم الأخبار وتأثيرها المباشر الآن.
+        ### 3. ⏱️ توقيت الصفقة وأرقامها
+        - **المدة المتوقعة:** (متى تبدأ ومتى تنتهي)
+        - **الدخول:** (السعر الحالي) | **الهدف:** (رقم دقيق) | **وقف الخسارة:** (رقم دقيق)
+        """
+        
+        search_tool = types.Tool(google_search=types.GoogleSearch())
+        res_text = ""
+        last_error = ""
+        for m_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]:
+            try:
+                r = client.models.generate_content(
+                    model=m_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(tools=[search_tool])
+                )
+                if r and r.text:
+                    res_text = r.text
+                    break
+            except Exception as e1:
+                last_error = str(e1)
+                try:
+                    r = client.models.generate_content(model=m_name, contents=prompt)
+                    if r and r.text:
+                        res_text = r.text
+                        break
+                except Exception as e2:
+                    last_error = str(e2)
+                    continue
+        
+        if res_text:
+            st.session_state["saved_report"] = res_text
+            st.session_state["saved_asset"] = selected_asset_name
+        else:
+            st.error(f"⚠️ تعذر جلب التقرير من Gemini. السبب التقني: {last_error}")
+
+# 2. عرض التقرير المحفوظ مباشرة أسفل الزر الأحمر
+if st.session_state["saved_report"] and st.session_state["saved_asset"] == selected_asset_name:
+    st.markdown('<div class="master-card">', unsafe_allow_html=True)
+    st.markdown(st.session_state["saved_report"])
+    st.markdown('</div>', unsafe_allow_html=True)
+
+# 3. بيانات المؤشرات والشارت في الأسفل
+asset_data = fetch_single_asset(asset_info["ticker"])
+if asset_data:
+    m_cols = st.columns(3)
+    m_cols[0].metric(f"السعر المباشر ({selected_asset_name})", f"{asset_data['price']:,.4f}", f"{asset_data['chg']:+.2f}%")
+    mfi_tag = "سيولة شرائية 🟢" if asset_data['mfi'] > 60 else ("سيولة بيعية 🔴" if asset_data['mfi'] < 40 else "متوازنة 🟡")
+    m_cols[1].metric("تدفق السيولة (MFI)", f"{asset_data['mfi']:.0f}/100", mfi_tag)
+    m_cols[2].metric("نشاط التداول", f"{asset_data['rel_vol']:.1f}x", "زخم عالي 🔥" if asset_data['rel_vol'] > 1.2 else "طبيعي")
+
+    df_plot = asset_data["df"].tail(60)
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(x=df_plot.index, open=df_plot['Open'], high=df_plot['High'], low=df_plot['Low'], close=df_plot['Close'], name="السعر"))
+    fig.add_trace(go.Scatter(x=df_plot.index, y=df_plot['EMA_20'], line=dict(color='#38bdf8', width=1.5), name="EMA 20"))
+    fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=340, margin=dict(l=5, r=5, t=10, b=5))
+    st.plotly_chart(fig, use_container_width=True)
+else:
+    st.info("ℹ️ البث الرقمي للشموع متوقف مؤقتاً من المصدر، لكن زر التحليل والأخبار في الأعلى يعمل بكامل طاقته.")
+
+if live_stream_mode:
+    time.sleep(25)
+    st.rerun()
