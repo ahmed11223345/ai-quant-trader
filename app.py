@@ -46,9 +46,13 @@ if not api_key:
     st.stop()
 
 ASSETS = {
-    "الذهب (Gold XAU/USD)": {
-        "ticker": "GC=F", "tv_url": "https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD",
-        "search_query": "Gold XAUUSD live price news Fed interest rates inflation geopolitical today"
+    "الذهب الفوري (Gold XAU/USD)": {
+        "ticker": "XAUUSD=X", "tv_url": "https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD",
+        "search_query": "XAUUSD spot gold live price news Fed interest rates inflation today"
+    },
+    "الذهب العقود الآجلة (Gold Futures)": {
+        "ticker": "GC=F", "tv_url": "https://www.tradingview.com/chart/?symbol=COMEX:GC1!",
+        "search_query": "Gold futures GC live price news Fed interest rates today"
     },
     "النفط الخام (Crude Oil WTI)": {
         "ticker": "CL=F", "tv_url": "https://www.tradingview.com/chart/?symbol=TVC:USOIL",
@@ -95,12 +99,12 @@ with col_b:
 with col_c:
     st.link_button("📈 شارت TradingView", asset_info["tv_url"])
 
-with st.expander("🛡️ الحارس الذكي لصفقة مفتوحة حالياً", expanded=False):
+with st.expander("🛡️ الحارس الذكي لصفقة مفتوحة حالياً (أو تحديد سعر منصتك)", expanded=False):
     g_col1, g_col2 = st.columns(2)
     with g_col1:
         trade_status = st.selectbox("حالة الصفقة:", ["لا توجد صفقة مفتوحة", "صفقة شراء مفتوحة (BUY 🟢)", "صفقة بيع مفتوحة (SELL 🔴)"])
     with g_col2:
-        entry_price_input = st.number_input("سعر دخولك:", min_value=0.0, value=0.0, format="%.4f")
+        entry_price_input = st.number_input("سعر دخولك / السعر على منصتك:", min_value=0.0, value=0.0, format="%.4f")
 
 @st.cache_data(ttl=25)
 def fetch_single_asset(ticker):
@@ -111,16 +115,23 @@ def fetch_single_asset(ticker):
         df['EMA_20'] = df['Close'].ewm(span=20, adjust=False).mean()
         df['EMA_50'] = df['Close'].ewm(span=50, adjust=False).mean()
         
-        typical_price = (df['High'] + df['Low'] + df['Close']) / 3
-        money_flow = typical_price * df['Volume']
-        pos_flow = np.where(typical_price > typical_price.shift(1), money_flow, 0)
-        neg_flow = np.where(typical_price < typical_price.shift(1), money_flow, 0)
-        pos_sum = pd.Series(pos_flow, index=df.index).rolling(14).sum()
-        neg_sum = pd.Series(neg_flow, index=df.index).rolling(14).sum()
-        df['MFI'] = 100 - (100 / (1 + (pos_sum / np.where(neg_sum == 0, 1, neg_sum))))
-        
-        vol_mean = df['Volume'].rolling(20).mean()
-        df['Rel_Vol'] = np.where(vol_mean > 0, df['Volume'] / vol_mean, 1.0)
+        if 'Volume' in df.columns and df['Volume'].sum() > 0:
+            typical_price = (df['High'] + df['Low'] + df['Close']) / 3
+            money_flow = typical_price * df['Volume']
+            pos_flow = np.where(typical_price > typical_price.shift(1), money_flow, 0)
+            neg_flow = np.where(typical_price < typical_price.shift(1), money_flow, 0)
+            pos_sum = pd.Series(pos_flow, index=df.index).rolling(14).sum()
+            neg_sum = pd.Series(neg_flow, index=df.index).rolling(14).sum()
+            df['MFI'] = 100 - (100 / (1 + (pos_sum / np.where(neg_sum == 0, 1, neg_sum))))
+            vol_mean = df['Volume'].rolling(20).mean()
+            df['Rel_Vol'] = np.where(vol_mean > 0, df['Volume'] / vol_mean, 1.0)
+        else:
+            delta = df['Close'].diff()
+            gain = delta.clip(lower=0).rolling(14).mean()
+            loss = (-delta.clip(upper=0)).rolling(14).mean()
+            rs = gain / np.where(loss == 0, 1, loss)
+            df['MFI'] = 100 - (100 / (1 + rs))
+            df['Rel_Vol'] = 1.0
         
         last = df.iloc[-1]
         prev = df.iloc[-2]
@@ -144,16 +155,17 @@ if "saved_asset" not in st.session_state:
 
 if st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary"):
     with st.spinner("⏳ جاري البحث في أخبار اليوم والمفكرة الاقتصادية وتحليل السوق..."):
-        # إجبار الاتصال على v1beta لضمان عمل الموديلات الحديثة وأداة بحث جوجل
         client = genai.Client(api_key=api_key, http_options={'api_version': 'v1beta'})
         now_utc = datetime.now(timezone.utc)
         saudi_time = f"{now_utc.strftime('%Y-%m-%d')} | {(now_utc.hour + 3) % 24:02d}:{now_utc.minute:02d} بتوقيت مكة"
         
         temp_data = fetch_single_asset(asset_info["ticker"])
+        active_price = entry_price_input if entry_price_input > 0 else (temp_data['price'] if temp_data else 0.0)
+        
         if temp_data:
-            tech_context = f"السعر الحالي={temp_data['price']:.4f}، الاتجاه={'صاعد' if temp_data['ema20']>temp_data['ema50'] else 'هابط'}، تدفق السيولة MFI={temp_data['mfi']:.0f}/100."
+            tech_context = f"السعر المعتمد={active_price:.4f}، الاتجاه={'صاعد' if temp_data['ema20']>temp_data['ema50'] else 'هابط'}، قوة السيولة والزخم={temp_data['mfi']:.0f}/100."
         else:
-            tech_context = "ابحث عن السعر الحالي المباشر من جوجل لأن البث الرقمي متوقف مؤقتاً."
+            tech_context = f"السعر المدخل={active_price:.4f}. ابحث عن السعر الفوري المباشر من جوجل."
 
         guardian_note = ""
         if trade_status != "لا توجد صفقة مفتوحة":
@@ -172,10 +184,9 @@ if st.button("🚀 اضغط هنا للتحليل العميق والبحث ال
         - أهم الأخبار وتأثيرها المباشر الآن.
         ### 3. ⏱️ توقيت الصفقة وأرقامها
         - **المدة المتوقعة:** (متى تبدأ ومتى تنتهي)
-        - **الدخول:** (السعر الحالي) | **الهدف:** (رقم دقيق) | **وقف الخسارة:** (رقم دقيق)
+        - **الدخول:** {active_price:.4f} | **الهدف:** (رقم دقيق بناءً على سعر الدخول) | **وقف الخسارة:** (رقم دقيق بناءً على سعر الدخول)
         """
         
-        # اكتشاف الموديلات المتاحة تلقائياً في حسابك مع وضع قائمة احتياطية
         candidate_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-2.0-flash"]
         try:
             dynamic_models = [
@@ -229,7 +240,7 @@ if asset_data:
     m_cols = st.columns(3)
     m_cols[0].metric(f"السعر المباشر ({selected_asset_name})", f"{asset_data['price']:,.4f}", f"{asset_data['chg']:+.2f}%")
     mfi_tag = "سيولة شرائية 🟢" if asset_data['mfi'] > 60 else ("سيولة بيعية 🔴" if asset_data['mfi'] < 40 else "متوازنة 🟡")
-    m_cols[1].metric("تدفق السيولة (MFI)", f"{asset_data['mfi']:.0f}/100", mfi_tag)
+    m_cols[1].metric("مؤشر السيولة والزخم", f"{asset_data['mfi']:.0f}/100", mfi_tag)
     m_cols[2].metric("نشاط التداول", f"{asset_data['rel_vol']:.1f}x", "زخم عالي 🔥" if asset_data['rel_vol'] > 1.2 else "طبيعي")
 
     df_plot = asset_data["df"].tail(60)
