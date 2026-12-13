@@ -26,12 +26,14 @@ st.markdown("""
         padding: 20px;
         margin-top: 12px;
         margin-bottom: 18px;
+        color: #f8fafc;
     }
     .stButton>button {
         width: 100%;
         border-radius: 8px;
         font-weight: bold;
-        height: 46px;
+        height: 48px;
+        font-size: 16px;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -80,7 +82,6 @@ ASSETS = {
     }
 }
 
-# رسم الواجهة فوراً في أقل من ثانية
 st.title("⚡ منصة البث الحي والمستشار الكمي")
 
 col_a, col_b, col_c = st.columns([2, 1, 1])
@@ -90,7 +91,7 @@ with col_a:
 with col_b:
     st.write("")
     st.write("")
-    live_stream_mode = st.checkbox("🔴 تحديث حي (كل 15 ثانية)", value=False)
+    live_stream_mode = st.checkbox("🔴 تحديث السعر تلقائياً", value=False)
 with col_c:
     st.write("")
     st.write("")
@@ -103,7 +104,7 @@ with st.expander("🛡️ الحارس الذكي لصفقة مفتوحة حال
     with g_col2:
         entry_price_input = st.number_input("سعر دخولك:", min_value=0.0, value=0.0, format="%.4f")
 
-@st.cache_data(ttl=15)
+@st.cache_data(ttl=20)
 def fetch_single_asset(ticker):
     try:
         df = yf.Ticker(ticker).history(period="2d", interval="5m")
@@ -138,8 +139,12 @@ def fetch_single_asset(ticker):
     except Exception:
         return None
 
-with st.spinner("جاري جلب السعر المباشر..."):
-    asset_data = fetch_single_asset(asset_info["ticker"])
+if "saved_report" not in st.session_state:
+    st.session_state["saved_report"] = ""
+if "saved_asset" not in st.session_state:
+    st.session_state["saved_asset"] = ""
+
+asset_data = fetch_single_asset(asset_info["ticker"])
 
 if asset_data:
     m_cols = st.columns(3)
@@ -148,10 +153,9 @@ if asset_data:
     m_cols[1].metric("تدفق السيولة (MFI)", f"{asset_data['mfi']:.0f}/100", mfi_tag)
     m_cols[2].metric("نشاط التداول", f"{asset_data['rel_vol']:.1f}x", "زخم عالي 🔥" if asset_data['rel_vol'] > 1.2 else "طبيعي")
 
-    run_ai = st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary")
-    
-    if run_ai or live_stream_mode:
-        with st.spinner("جاري البحث الحي في الإنترنت والمفكرة الاقتصادية وتحليل السيولة..."):
+    # زر التحليل العميق
+    if st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary"):
+        with st.spinner("⏳ جاري البحث في أخبار اليوم والمفكرة الاقتصادية وتحليل السيولة..."):
             client = genai.Client(api_key=api_key)
             now_utc = datetime.now(timezone.utc)
             saudi_time = f"{now_utc.strftime('%Y-%m-%d')} | {(now_utc.hour + 3) % 24:02d}:{now_utc.minute:02d} بتوقيت مكة"
@@ -178,23 +182,39 @@ if asset_data:
             
             search_tool = types.Tool(google_search=types.GoogleSearch())
             res_text = ""
+            last_error = ""
             for m_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]:
                 try:
-                    r = client.models.generate_content(model=m_name, contents=prompt, config=types.GenerateContentConfig(tools=[search_tool]))
-                    res_text = r.text
-                    break
-                except Exception:
-                    try:
-                        r = client.models.generate_content(model=m_name, contents=prompt)
+                    r = client.models.generate_content(
+                        model=m_name,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(tools=[search_tool])
+                    )
+                    if r and r.text:
                         res_text = r.text
                         break
-                    except Exception:
+                except Exception as e1:
+                    last_error = str(e1)
+                    try:
+                        r = client.models.generate_content(model=m_name, contents=prompt)
+                        if r and r.text:
+                            res_text = r.text
+                            break
+                    except Exception as e2:
+                        last_error = str(e2)
                         continue
             
             if res_text:
-                st.markdown('<div class="master-card">', unsafe_allow_html=True)
-                st.markdown(res_text)
-                st.markdown('</div>', unsafe_allow_html=True)
+                st.session_state["saved_report"] = res_text
+                st.session_state["saved_asset"] = selected_asset_name
+            else:
+                st.error(f"⚠️ تعذر جلب التقرير من Gemini. السبب التقني: {last_error}")
+
+    # عرض التقرير المحفوظ في الذاكرة بشكل ثابت
+    if st.session_state["saved_report"] and st.session_state["saved_asset"] == selected_asset_name:
+        st.markdown('<div class="master-card">', unsafe_allow_html=True)
+        st.markdown(st.session_state["saved_report"])
+        st.markdown('</div>', unsafe_allow_html=True)
 
     df_plot = asset_data["df"].tail(60)
     fig = go.Figure()
@@ -206,5 +226,5 @@ else:
     st.warning("السوق مغلق حالياً لهذا الأصل أو السيرفر مزدحم، جرب التحديث.")
 
 if live_stream_mode:
-    time.sleep(15)
+    time.sleep(20)
     st.rerun()
