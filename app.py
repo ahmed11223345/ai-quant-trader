@@ -139,92 +139,21 @@ def fetch_single_asset(ticker):
     except Exception:
         return None
 
+def get_available_gemini_models(client):
+    available = []
+    try:
+        for m in client.models.list():
+            name = getattr(m, "name", "")
+            if "gemini" in name.lower():
+                clean_name = name.replace("models/", "")
+                if any(x in clean_name for x in ["flash", "pro"]) and not any(x in clean_name for x in ["vision", "embedding", "aqa", "imagen", "veo", "audio", "tts"]):
+                    available.append(clean_name)
+    except Exception:
+        pass
+    # ترتيب الأفضلية مع إبقاء الأسماء القياسية كاحتياط
+    preferred = [m for m in available if "flash" in m] + [m for m in available if "pro" in m]
+    fallback = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
+    return list(dict.fromkeys(preferred + fallback))
+
 if "saved_report" not in st.session_state:
     st.session_state["saved_report"] = ""
-if "saved_asset" not in st.session_state:
-    st.session_state["saved_asset"] = ""
-
-asset_data = fetch_single_asset(asset_info["ticker"])
-
-if asset_data:
-    m_cols = st.columns(3)
-    m_cols[0].metric(f"السعر المباشر ({selected_asset_name})", f"{asset_data['price']:,.4f}", f"{asset_data['chg']:+.2f}%")
-    mfi_tag = "سيولة شرائية 🟢" if asset_data['mfi'] > 60 else ("سيولة بيعية 🔴" if asset_data['mfi'] < 40 else "متوازنة 🟡")
-    m_cols[1].metric("تدفق السيولة (MFI)", f"{asset_data['mfi']:.0f}/100", mfi_tag)
-    m_cols[2].metric("نشاط التداول", f"{asset_data['rel_vol']:.1f}x", "زخم عالي 🔥" if asset_data['rel_vol'] > 1.2 else "طبيعي")
-
-    # زر التحليل العميق
-    if st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary"):
-        with st.spinner("⏳ جاري البحث في أخبار اليوم والمفكرة الاقتصادية وتحليل السيولة..."):
-            client = genai.Client(api_key=api_key)
-            now_utc = datetime.now(timezone.utc)
-            saudi_time = f"{now_utc.strftime('%Y-%m-%d')} | {(now_utc.hour + 3) % 24:02d}:{now_utc.minute:02d} بتوقيت مكة"
-            
-            guardian_note = ""
-            if trade_status != "لا توجد صفقة مفتوحة":
-                guardian_note = f"⚠️ تنبيه: المستخدم لديه حالياً {trade_status} بسعر دخول {entry_price_input}. ابدأ ردك بقسم `### 🚨 قرار الحارس لصفقتك المفتوحة` وأخبره هل يستمر أم يغلق فوراً."
-
-            prompt = f"""
-            أنت مستشار تداول كمي. الوقت: {saudi_time}. الأصل: {selected_asset_name}.
-            استخدم **بحث جوجل (Google Search)** للبحث عن: `{asset_info['search_query']}` وأخبار **المفكرة الاقتصادية والسياسية اليوم**.
-            {guardian_note}
-            البيانات اللحظية: السعر={asset_data['price']:.4f}، الاتجاه={'صاعد' if asset_data['ema20']>asset_data['ema50'] else 'هابط'}، تدفق السيولة MFI={asset_data['mfi']:.0f}/100.
-
-            اكتب التقرير بالعربية بالهيكل التالي فقط:
-            ### 1. 🚦 القرار النهائي ونسبة الاحتمال
-            - **التوصية:** (اشتري الآن 🟢 / بيع الآن 🔴 / انتظر 🟡) | **نسبة الاحتمال:** (نسبة دقيقة)
-            ### 2. 📅 المفكرة الاقتصادية والأخبار الحية اليوم
-            - أهم الأخبار وتأثيرها المباشر الآن.
-            ### 3. ⏱️ توقيت الصفقة وأرقامها
-            - **المدة المتوقعة:** (متى تبدأ ومتى تنتهي)
-            - **الدخول:** {asset_data['price']:.4f} | **الهدف:** (رقم دقيق) | **وقف الخسارة:** (رقم دقيق)
-            """
-            
-            search_tool = types.Tool(google_search=types.GoogleSearch())
-            res_text = ""
-            last_error = ""
-            for m_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]:
-                try:
-                    r = client.models.generate_content(
-                        model=m_name,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(tools=[search_tool])
-                    )
-                    if r and r.text:
-                        res_text = r.text
-                        break
-                except Exception as e1:
-                    last_error = str(e1)
-                    try:
-                        r = client.models.generate_content(model=m_name, contents=prompt)
-                        if r and r.text:
-                            res_text = r.text
-                            break
-                    except Exception as e2:
-                        last_error = str(e2)
-                        continue
-            
-            if res_text:
-                st.session_state["saved_report"] = res_text
-                st.session_state["saved_asset"] = selected_asset_name
-            else:
-                st.error(f"⚠️ تعذر جلب التقرير من Gemini. السبب التقني: {last_error}")
-
-    # عرض التقرير المحفوظ في الذاكرة بشكل ثابت
-    if st.session_state["saved_report"] and st.session_state["saved_asset"] == selected_asset_name:
-        st.markdown('<div class="master-card">', unsafe_allow_html=True)
-        st.markdown(st.session_state["saved_report"])
-        st.markdown('</div>', unsafe_allow_html=True)
-
-    df_plot = asset_data["df"].tail(60)
-    fig = go.Figure()
-    fig.add_trace(go.Candlestick(x=df_plot.index, open=df_plot['Open'], high=df_plot['High'], low=df_plot['Low'], close=df_plot['Close'], name="السعر"))
-    fig.add_trace(go.Scatter(x=df_plot.index, y=df_plot['EMA_20'], line=dict(color='#38bdf8', width=1.5), name="EMA 20"))
-    fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=360, margin=dict(l=5, r=5, t=10, b=5))
-    st.plotly_chart(fig, use_container_width=True)
-else:
-    st.warning("السوق مغلق حالياً لهذا الأصل أو السيرفر مزدحم، جرب التحديث.")
-
-if live_stream_mode:
-    time.sleep(20)
-    st.rerun()
