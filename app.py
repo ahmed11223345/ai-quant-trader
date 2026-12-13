@@ -2,17 +2,17 @@ import os
 import time
 from datetime import datetime, timezone
 import streamlit as st
-import streamlit.components.v1 as components
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import plotly.graph_objects as go
 from google import genai
 from google.genai import types
 
 # 1. إعدادات الصفحة
 st.set_page_config(
-    page_title="Live Market & AI Quant Terminal",
-    page_icon="📡",
+    page_title="AI Live Quant Terminal",
+    page_icon="⚡",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -20,11 +20,19 @@ st.set_page_config(
 st.markdown("""
 <style>
     .stApp { background-color: #090d16; color: #f3f4f6; }
+    .ticker-bar {
+        background-color: #111827;
+        border: 1px solid #1f2937;
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 15px;
+    }
     .master-card {
         background: linear-gradient(145deg, #111827 0%, #1e293b 100%);
         border: 2px solid #3b82f6;
         border-radius: 12px;
         padding: 20px;
+        margin-top: 12px;
         margin-bottom: 18px;
     }
     .guardian-alert-danger {
@@ -33,7 +41,7 @@ st.markdown("""
         border-radius: 10px;
         padding: 18px;
         color: #fecaca;
-        margin-bottom: 18px;
+        margin-top: 12px;
     }
     .guardian-alert-safe {
         background-color: #052e16;
@@ -41,179 +49,135 @@ st.markdown("""
         border-radius: 10px;
         padding: 18px;
         color: #bbf7d0;
-        margin-bottom: 18px;
+        margin-top: 12px;
     }
     .stButton>button {
         width: 100%;
         border-radius: 8px;
         font-weight: bold;
+        height: 46px;
     }
 </style>
 """, unsafe_allow_html=True)
 
-# 2. شريط الأسعار الحي لجميع الأسواق لحظة بلحظة (خفيف جداً وسريع)
-def render_live_ticker_tape():
-    ticker_html = """
-    <div class="tradingview-widget-container">
-      <div class="tradingview-widget-container__widget"></div>
-      <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>
-      {
-        "symbols": [
-          {"proName": "OANDA:XAUUSD", "title": "الذهب"},
-          {"proName": "TVC:USOIL", "title": "النفط"},
-          {"proName": "FX:EURUSD", "title": "يورو/دولار"},
-          {"proName": "FX:GBPUSD", "title": "باوند/دولار"},
-          {"proName": "FX:USDJPY", "title": "دولار/ين"},
-          {"proName": "BINANCE:BTCUSDT", "title": "بيتكوين"},
-          {"proName": "CAPITALCOM:US100", "title": "ناسداك"},
-          {"proName": "NASDAQ:NVDA", "title": "إنفيديا"}
-        ],
-        "showSymbolLogo": true,
-        "isTransparent": true,
-        "displayMode": "adaptive",
-        "colorTheme": "dark",
-        "locale": "ar_AE"
-      }
-      </script>
-    </div>
-    """
-    components.html(ticker_html, height=55)
-
-# بطاقة البث الحي المصغرة للأصل المختار (ثانية بثانية بدون ثقل)
-def render_live_mini_chart(tv_symbol):
-    mini_html = f"""
-    <div class="tradingview-widget-container">
-      <div class="tradingview-widget-container__widget"></div>
-      <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js" async>
-      {{
-        "symbol": "{tv_symbol}",
-        "width": "100%",
-        "height": "220",
-        "locale": "ar_AE",
-        "dateRange": "1D",
-        "colorTheme": "dark",
-        "isTransparent": false,
-        "autosize": true,
-        "largeChartUrl": ""
-      }}
-      </script>
-    </div>
-    """
-    components.html(mini_html, height=230)
-
-render_live_ticker_tape()
-st.title("📡 شاشة الأسعار الحية والمستشار الكمي")
-
-# 3. التحقق من المفتاح
+# 2. التحقق من المفتاح
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 if not api_key:
     st.error("⚠️ مفتاح GEMINI_API_KEY غير موجود في إعدادات Secrets.")
     st.stop()
 
-# 4. قاعدة بيانات الأصول
+# 3. قاعدة بيانات الأصول
 ASSETS = {
     "الذهب (Gold XAU/USD)": {
-        "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
+        "ticker": "GC=F", "tv_url": "https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD",
         "search_query": "Gold XAUUSD price news Fed interest rates inflation geopolitical today",
         "driver_name": "مؤشر الدولار DXY", "driver_sym": "DX-Y.NYB"
     },
     "النفط الخام (Crude Oil WTI)": {
-        "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
+        "ticker": "CL=F", "tv_url": "https://www.tradingview.com/chart/?symbol=TVC:USOIL",
         "search_query": "Crude Oil WTI price news OPEC geopolitical supply inventory today",
         "driver_name": "مؤشر الدولار DXY", "driver_sym": "DX-Y.NYB"
     },
     "اليورو / دولار (EUR/USD)": {
-        "ticker": "EURUSD=X", "tv_symbol": "FX:EURUSD",
+        "ticker": "EURUSD=X", "tv_url": "https://www.tradingview.com/chart/?symbol=FX:EURUSD",
         "search_query": "EURUSD forex news ECB Fed economic calendar today",
         "driver_name": "مؤشر الدولار DXY", "driver_sym": "DX-Y.NYB"
     },
     "الجنيه الإسترليني / دولار (GBP/USD)": {
-        "ticker": "GBPUSD=X", "tv_symbol": "FX:GBPUSD",
+        "ticker": "GBPUSD=X", "tv_url": "https://www.tradingview.com/chart/?symbol=FX:GBPUSD",
         "search_query": "GBPUSD forex news Bank of England Fed economic calendar today",
         "driver_name": "مؤشر الدولار DXY", "driver_sym": "DX-Y.NYB"
     },
     "الدولار / ين ياباني (USD/JPY)": {
-        "ticker": "JPY=X", "tv_symbol": "FX:USDJPY",
+        "ticker": "JPY=X", "tv_url": "https://www.tradingview.com/chart/?symbol=FX:USDJPY",
         "search_query": "USDJPY forex news Bank of Japan Fed yields economic calendar today",
         "driver_name": "عوائد السندات 10Y", "driver_sym": "^TNX"
     },
     "بيتكوين (Bitcoin BTC/USD)": {
-        "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
+        "ticker": "BTC-USD", "tv_url": "https://www.tradingview.com/chart/?symbol=BINANCE:BTCUSDT",
         "search_query": "Bitcoin BTC price news ETF inflows Fed macro crypto today",
         "driver_name": "مؤشر ناسداك QQQ", "driver_sym": "QQQ"
     },
     "إيثيريوم (Ethereum ETH/USD)": {
-        "ticker": "ETH-USD", "tv_symbol": "BINANCE:ETHUSDT",
+        "ticker": "ETH-USD", "tv_url": "https://www.tradingview.com/chart/?symbol=BINANCE:ETHUSDT",
         "search_query": "Ethereum ETH price news ETF crypto market today",
         "driver_name": "بيتكوين BTC", "driver_sym": "BTC-USD"
     },
     "مؤشر ناسداك (NASDAQ 100)": {
-        "ticker": "NQ=F", "tv_symbol": "CAPITALCOM:US100",
+        "ticker": "NQ=F", "tv_url": "https://www.tradingview.com/chart/?symbol=CAPITALCOM:US100",
         "search_query": "NASDAQ 100 stock market news Fed inflation tech stocks today",
         "driver_name": "مؤشر الخوف VIX", "driver_sym": "^VIX"
     },
     "سهم إنفيديا (NVIDIA)": {
-        "ticker": "NVDA", "tv_symbol": "NASDAQ:NVDA",
+        "ticker": "NVDA", "tv_url": "https://www.tradingview.com/chart/?symbol=NASDAQ:NVDA",
         "search_query": "NVIDIA NVDA stock news AI chips earnings analyst today",
         "driver_name": "قطاع الرقائق SMH", "driver_sym": "SMH"
     },
     "سهم أبل (Apple)": {
-        "ticker": "AAPL", "tv_symbol": "NASDAQ:AAPL",
+        "ticker": "AAPL", "tv_url": "https://www.tradingview.com/chart/?symbol=NASDAQ:AAPL",
         "search_query": "Apple AAPL stock news iPhone sales market today",
         "driver_name": "مؤشر ناسداك QQQ", "driver_sym": "QQQ"
     },
     "سهم تسلا (Tesla)": {
-        "ticker": "TSLA", "tv_symbol": "NASDAQ:TSLA",
+        "ticker": "TSLA", "tv_url": "https://www.tradingview.com/chart/?symbol=NASDAQ:TSLA",
         "search_query": "Tesla TSLA stock news Elon Musk EV deliveries today",
         "driver_name": "مؤشر ناسداك QQQ", "driver_sym": "QQQ"
     }
 }
 
-# 5. شريط الاختيار العلوي
-col_a, col_b = st.columns([2.5, 1])
+# 4. شريط الأسعار اللحظي لجميع الأسواق (يُجلب في ضربة واحدة سريعة)
+@st.cache_data(ttl=20)
+def get_live_market_board():
+    symbols = ["GC=F", "CL=F", "EURUSD=X", "GBPUSD=X", "BTC-USD", "NQ=F"]
+    names = ["الذهب", "النفط", "يورو/دولار", "باوند/دولار", "بيتكوين", "ناسداك"]
+    board = []
+    try:
+        data = yf.download(symbols, period="2d", interval="15m", progress=False, timeout=8)['Close']
+        for sym, name in zip(symbols, names):
+            if sym in data.columns:
+                series = data[sym].dropna()
+                if len(series) >= 2:
+                    curr = float(series.iloc[-1])
+                    prev = float(series.iloc[-2])
+                    chg = ((curr - prev) / prev) * 100
+                    board.append((name, curr, chg))
+    except Exception:
+        pass
+    return board
+
+st.title("⚡ منصة البث الحي والمستشار الكمي")
+
+live_board = get_live_market_board()
+if live_board:
+    b_cols = st.columns(len(live_board))
+    for idx, (b_name, b_price, b_chg) in enumerate(live_board):
+        b_cols[idx].metric(b_name, f"{b_price:,.4f}" if b_price < 10 else f"{b_price:,.2f}", f"{b_chg:+.2f}%")
+
+st.divider()
+
+# 5. شريط التحكم السريع
+col_a, col_b, col_c = st.columns([2, 1, 1])
 with col_a:
-    selected_asset_name = st.selectbox("🎯 اختر الأصل المالي لمشاهدة البث الحي والتحليل:", list(ASSETS.keys()))
+    selected_asset_name = st.selectbox("🎯 اختر الأصل المالي:", list(ASSETS.keys()))
     asset_info = ASSETS[selected_asset_name]
 with col_b:
     st.write("")
     st.write("")
-    if st.button("🔄 تحديث التحليل والأخبار"):
-        st.cache_data.clear()
-
-# عرض بطاقة البث الحي الفوري للأصل المختار (تتحدث ثانية بثانية)
-render_live_mini_chart(asset_info["tv_symbol"])
+    live_stream_mode = st.checkbox("🔴 بث حي مستمر (كل 15 ثانية)", value=False)
+with col_c:
+    st.write("")
+    st.write("")
+    st.link_button("📈 شارت TradingView", asset_info["tv_url"])
 
 # الحارس الذكي للصفقة المفتوحة
-with st.expander("🛡️ تفعيل الحارس الذكي لصفقة مفتوحة حالياً", expanded=False):
-    g_col1, g_col2, g_col3 = st.columns([1.2, 1.2, 1])
+with st.expander("🛡️ الحارس الذكي لصفقة مفتوحة حالياً", expanded=False):
+    g_col1, g_col2 = st.columns(2)
     with g_col1:
         trade_status = st.selectbox("حالة الصفقة:", ["لا توجد صفقة مفتوحة", "صفقة شراء مفتوحة (BUY 🟢)", "صفقة بيع مفتوحة (SELL 🔴)"])
     with g_col2:
-        entry_price_input = st.number_input("سعر دخولك في الصفقة:", min_value=0.0, value=0.0, format="%.4f")
-    with g_col3:
-        auto_watch = st.checkbox("مراقبة تلقائية كل 60 ثانية", value=False)
+        entry_price_input = st.number_input("سعر دخولك:", min_value=0.0, value=0.0, format="%.4f")
 
-# 6. الجلسة والوقت
-def get_market_session():
-    now_utc = datetime.now(timezone.utc)
-    hour = now_utc.hour
-    saudi_h = (hour + 3) % 24
-    sessions = []
-    if 0 <= hour < 9:
-        sessions.append("الجلسة الآسيوية")
-    if 7 <= hour < 16:
-        sessions.append("جلسة لندن")
-    if 12 <= hour < 21:
-        sessions.append("جلسة نيويورك")
-    if 12 <= hour < 16:
-        sessions.append("🔥 ذروة التداخل (لندن + نيويورك)")
-    date_str = now_utc.strftime("%Y-%m-%d")
-    return (" + ".join(sessions) if sessions else "فترة هدوء وتحديث عقود"), f"{date_str} | {saudi_h:02d}:{now_utc.minute:02d} بتوقيت مكة"
-
-session_str, saudi_time_str = get_market_session()
-st.info(f"🕒 **الوقت:** {saudi_time_str} | **الجلسة:** {session_str}")
-
-# 7. حساب المؤشرات وتدفق السيولة بسرعة عالية
+# 6. دوال الحساب السريع
 def compute_metrics(df):
     if df is None or len(df) < 15:
         return None
@@ -222,12 +186,6 @@ def compute_metrics(df):
         
     df['EMA_20'] = df['Close'].ewm(span=20, adjust=False).mean()
     df['EMA_50'] = df['Close'].ewm(span=50, adjust=False).mean()
-    
-    delta = df['Close'].diff()
-    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
-    rs = gain / np.where(loss == 0, 1e-9, loss)
-    df['RSI'] = 100 - (100 / (1 + rs))
     
     typical_price = (df['High'] + df['Low'] + df['Close']) / 3
     money_flow = typical_price * df['Volume']
@@ -247,145 +205,92 @@ def compute_metrics(df):
     df['ATR'] = true_range.rolling(14).mean()
     return df
 
-@st.cache_data(ttl=120)
-def fast_market_scan(ticker, driver_sym):
-    raw_15m = yf.download(ticker, period="3d", interval="15m", progress=False, timeout=10)
-    raw_1h = yf.download(ticker, period="15d", interval="1h", progress=False, timeout=10)
+@st.cache_data(ttl=15)
+def fetch_asset_fast(ticker):
+    raw = yf.download(ticker, period="2d", interval="5m", progress=False, timeout=8)
+    proc = compute_metrics(raw)
+    if proc is None:
+        return None
+    last = proc.iloc[-1]
+    return {
+        "df": proc,
+        "price": float(last['Close']),
+        "ema20": float(last['EMA_20']),
+        "ema50": float(last['EMA_50']),
+        "mfi": float(last['MFI']) if not np.isnan(last['MFI']) else 50.0,
+        "rel_vol": float(last['Rel_Vol']),
+        "atr": float(last['ATR'])
+    }
+
+asset_data = fetch_asset_fast(asset_info["ticker"])
+
+if asset_data:
+    # عرض المؤشرات والشارت فوراً بدون انتظار الذكاء الاصطناعي
+    m_cols = st.columns(3)
+    m_cols[0].metric(f"السعر المباشر ({selected_asset_name})", f"{asset_data['price']:,.4f}")
+    mfi_tag = "سيولة شرائية 🟢" if asset_data['mfi'] > 60 else ("سيولة بيعية 🔴" if asset_data['mfi'] < 40 else "متوازنة 🟡")
+    m_cols[1].metric("تدفق السيولة (MFI)", f"{asset_data['mfi']:.0f}/100", mfi_tag)
+    m_cols[2].metric("نشاط التداول", f"{asset_data['rel_vol']:.1f}x", "زخم عالي 🔥" if asset_data['rel_vol'] > 1.2 else "طبيعي")
+
+    # زر تشغيل التحليل العميق والبحث الحي
+    run_ai = st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary")
     
-    tf_data = {}
-    for label, raw in [("15m", raw_15m), ("1h", raw_1h)]:
-        proc = compute_metrics(raw)
-        if proc is not None:
-            last = proc.iloc[-1]
-            tf_data[label] = {
-                "price": float(last['Close']),
-                "ema20": float(last['EMA_20']),
-                "ema50": float(last['EMA_50']),
-                "rsi": float(last['RSI']),
-                "mfi": float(last['MFI']) if not np.isnan(last['MFI']) else 50.0,
-                "rel_vol": float(last['Rel_Vol']),
-                "atr": float(last['ATR'])
-            }
+    if run_ai or live_stream_mode:
+        with st.spinner("جاري البحث الحي في الإنترنت والمفكرة الاقتصادية وتحليل السيولة..."):
+            client = genai.Client(api_key=api_key)
+            now_utc = datetime.now(timezone.utc)
+            saudi_time = f"{now_utc.strftime('%Y-%m-%d')} | {(now_utc.hour + 3) % 24:02d}:{now_utc.minute:02d} بتوقيت مكة"
+            
+            guardian_note = ""
+            if trade_status != "لا توجد صفقة مفتوحة":
+                guardian_note = f"⚠️ تنبيه: المستخدم لديه حالياً {trade_status} بسعر دخول {entry_price_input}. ابدأ ردك بقسم `### 🚨 قرار الحارس لصفقتك المفتوحة` وأخبره هل يستمر أم يغلق فوراً."
 
-    driver_info = None
-    try:
-        d_df = yf.download(driver_sym, period="2d", interval="1h", progress=False, timeout=8)
-        if not d_df.empty:
-            if isinstance(d_df.columns, pd.MultiIndex):
-                d_df.columns = d_df.columns.get_level_values(0)
-            c_now = float(d_df['Close'].iloc[-1])
-            c_prev = float(d_df['Close'].iloc[-4]) if len(d_df) >= 4 else float(d_df['Close'].iloc[0])
-            chg = ((c_now - c_prev) / c_prev) * 100
-            driver_info = {"price": c_now, "change_pct": chg}
-    except Exception:
-        pass
+            prompt = f"""
+            أنت مستشار تداول كمي. الوقت: {saudi_time}. الأصل: {selected_asset_name}.
+            استخدم **بحث جوجل (Google Search)** للبحث عن: `{asset_info['search_query']}` وأخبار **المفكرة الاقتصادية والسياسية اليوم**.
+            {guardian_note}
+            البيانات اللحظية: السعر={asset_data['price']:.4f}، الاتجاه={'صاعد' if asset_data['ema20']>asset_data['ema50'] else 'هابط'}، تدفق السيولة MFI={asset_data['mfi']:.0f}/100، التقلب ATR={asset_data['atr']:.4f}.
 
-    return tf_data, driver_info
+            اكتب التقرير بالعربية بالهيكل التالي فقط:
+            ### 1. 🚦 القرار النهائي ونسبة الاحتمال
+            - **التوصية:** (اشتري الآن 🟢 / بيع الآن 🔴 / انتظر 🟡) | **نسبة الاحتمال:** (نسبة دقيقة)
+            ### 2. 📅 المفكرة الاقتصادية والأخبار الحية اليوم
+            - أهم الأخبار وتأثيرها المباشر الآن.
+            ### 3. ⏱️ توقيت الصفقة وأرقامها
+            - **المدة المتوقعة:** (متى تبدأ ومتى تنتهي)
+            - **الدخول:** {asset_data['price']:.4f} | **الهدف:** (رقم دقيق) | **وقف الخسارة:** (رقم دقيق)
+            """
+            
+            search_tool = types.Tool(google_search=types.GoogleSearch())
+            res_text = ""
+            for m_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]:
+                try:
+                    r = client.models.generate_content(model=m_name, contents=prompt, config=types.GenerateContentConfig(tools=[search_tool]))
+                    res_text = r.text
+                    break
+                except Exception:
+                    try:
+                        r = client.models.generate_content(model=m_name, contents=prompt)
+                        res_text = r.text
+                        break
+                    except Exception:
+                        continue
+            
+            if res_text:
+                st.markdown('<div class="master-card">', unsafe_allow_html=True)
+                st.markdown(res_text)
+                st.markdown('</div>', unsafe_allow_html=True)
 
-# 8. العقل التحليلي المتصل ببحث جوجل الحي
-@st.cache_data(ttl=180)
-def get_cached_ai_verdict(key, asset_name, search_hint, price, m15_summary, h1_summary, driver_summary, session_info, time_str, t_status, t_entry):
-    client = genai.Client(api_key=key)
-    candidate_models = [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-3-flash-preview",
-        "gemini-flash-latest"
-    ]
+    # الشارت الحي السريع (5 دقائق)
+    df_plot = asset_data["df"].tail(60)
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(x=df_plot.index, open=df_plot['Open'], high=df_plot['High'], low=df_plot['Low'], close=df_plot['Close'], name="السعر"))
+    fig.add_trace(go.Scatter(x=df_plot.index, y=df_plot['EMA_20'], line=dict(color='#38bdf8', width=1.5), name="EMA 20"))
+    fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=360, margin=dict(l=5, r=5, t=10, b=5))
+    st.plotly_chart(fig, use_container_width=True)
+else:
+    st.warning("السوق مغلق حالياً لهذا الأصل. جرب اختيار البيتكوين.")
 
-    guardian_instruction = ""
-    if t_status != "لا توجد صفقة مفتوحة":
-        pnl_info = f"سعر الدخول: {t_entry:.4f} مقابل السعر الحالي: {price:.4f}" if t_entry > 0 else f"السعر الحالي: {price:.4f}"
-        guardian_instruction = f"""
-        ⚠️ تنبيه حرج — المستخدم لديه حالياً **{t_status}** ({pnl_info})!
-        ابدأ ردك فوراً بقسم خاص بعنوان: `### 🚨 تحديث الحارس الحي لصفقتك المفتوحة`
-        أخبره بوضوح: هل يستمر في الصفقة أم يغلقها فوراً بسبب تغير السيولة أو صدور خبر معاكس؟
-        """
-
-    prompt = f"""
-    أنت مدير صندوق تحوط كمي متصل بالإنترنت الحي. المطلوب تحليل سريع وحاسم للأصل ({asset_name}).
-    الوقت: {time_str} | الجلسة: {session_info}
-
-    استخدم **بحث جوجل (Google Search)** للبحث عن: `{search_hint}` وأحداث **المفكرة الاقتصادية والسياسية اليوم** المؤثرة على ({asset_name}).
-
-    {guardian_instruction}
-
-    البيانات اللحظية:
-    - السعر المرجعي: {price:.4f}
-    - 15 دقيقة: {m15_summary}
-    - الساعة: {h1_summary}
-    - المؤثر المرتبط: {driver_summary}
-
-    اكتب التقرير باللغة العربية بالهيكل التالي فقط:
-    ### 1. 🚦 القرار النهائي ونسبة الاحتمال
-    - **التوصية المباشرة:** (اشتري الآن 🟢 / بيع الآن 🔴 / انتظر 🟡)
-    - **نسبة التوقع:** (نسبة مئوية دقيقة والإطار الأنسب)
-
-    ### 2. 📅 المفكرة الاقتصادية والأخبار السياسية اليوم
-    - أهم الأخبار التي وجدتها في البحث الحي وتأثيرها المباشر على ({asset_name}) اليوم.
-
-    ### 3. 🌊 حركة السيولة وتوقيت الصفقة
-    - **السيولة:** (من يسيطر: المشترون أم البائعون؟)
-    - **توقيت البداية والنهاية:** (متى تدخل وكم مدة الصفقة المتوقعة)
-    - **الهدف ووقف الخسارة:** (حدد مقدار الربح المتوقع ووقف الخسارة بالنقاط/الدولار بناءً على السعر الحي الظاهر في البطاقة أعلاه)
-    """
-
-    search_tool = types.Tool(google_search=types.GoogleSearch())
-    config_with_search = types.GenerateContentConfig(tools=[search_tool])
-
-    for model_name in candidate_models:
-        try:
-            res = client.models.generate_content(model=model_name, contents=prompt, config=config_with_search)
-            return res.text, True
-        except Exception:
-            try:
-                res = client.models.generate_content(model=model_name, contents=prompt)
-                return res.text, False
-            except Exception:
-                continue
-    return "تعذر الاتصال بنموذج الذكاء الاصطناعي حالياً، حاول التحديث بعد قليل.", False
-
-# 9. التشغيل والعرض السريع
-with st.spinner(f"⚡ جاري تحليل السيولة والأخبار لـ {selected_asset_name}..."):
-    tf_data, driver_info = fast_market_scan(asset_info["ticker"], asset_info["driver_sym"])
-
-    if tf_data and "15m" in tf_data:
-        m15 = tf_data["15m"]
-        h1 = tf_data.get("1h", m15)
-
-        cols = st.columns(3)
-        mfi_tag = "سيولة شرائية 🟢" if m15['mfi'] > 60 else ("سيولة بيعية 🔴" if m15['mfi'] < 40 else "متوازنة 🟡")
-        cols[0].metric("تدفق الأموال (MFI)", f"{m15['mfi']:.0f}/100", mfi_tag)
-        cols[1].metric("نشاط التداول", f"{m15['rel_vol']:.1f}x", "زخم عالي 🔥" if m15['rel_vol'] > 1.2 else "طبيعي")
-        if driver_info:
-            cols[2].metric(asset_info["driver_name"], f"{driver_info['price']:,.2f}", f"{driver_info['change_pct']:+.2f}%")
-
-        m15_sum = f"اتجاه {'صاعد' if m15['ema20']>m15['ema50'] else 'هابط'}, MFI={m15['mfi']:.0f}, ATR={m15['atr']:.4f}"
-        h1_sum = f"اتجاه {'صاعد' if h1['ema20']>h1['ema50'] else 'هابط'}, RSI={h1['rsi']:.0f}"
-        drv_sum = f"{asset_info['driver_name']}: {driver_info['price']:.2f} ({driver_info['change_pct']:+.2f}%)" if driver_info else "غير متاح"
-
-        report, search_active = get_cached_ai_verdict(
-            api_key, selected_asset_name, asset_info["search_query"],
-            m15["price"], m15_sum, h1_sum, drv_sum,
-            session_str, saudi_time_str, trade_status, entry_price_input
-        )
-
-        if search_active:
-            st.success("✅ متصل بمحرك البحث الحي والمفكرة الاقتصادية المفتوحة")
-
-        if trade_status != "لا توجد صفقة مفتوحة":
-            box_class = "guardian-alert-danger" if ("خروج" in report or "إغلاق" in report or "خطر" in report or "انعكاس" in report) else "guardian-alert-safe"
-            st.markdown(f'<div class="{box_class}">', unsafe_allow_html=True)
-            st.markdown(report)
-            st.markdown('</div>', unsafe_allow_html=True)
-        else:
-            st.markdown('<div class="master-card">', unsafe_allow_html=True)
-            st.markdown(report)
-            st.markdown('</div>', unsafe_allow_html=True)
-    else:
-        st.info("البث الحي أعلاه يعمل الآن؛ أما تحليل السيولة الآلي فينتظر افتتاح الجلسة القادمة.")
-
-if auto_watch:
-    time.sleep(60)
-    st.cache_data.clear()
+if live_stream_mode:
+    time.sleep(15)
     st.rerun()
