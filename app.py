@@ -142,10 +142,10 @@ if "saved_report" not in st.session_state:
 if "saved_asset" not in st.session_state:
     st.session_state["saved_asset"] = ""
 
-# 1. الزر الأحمر الرئيسي يظهر دائماً في الأعلى ولا يختفي أبداً
 if st.button("🚀 اضغط هنا للتحليل العميق والبحث الحي في المفكرة الاقتصادية والأخبار", type="primary"):
     with st.spinner("⏳ جاري البحث في أخبار اليوم والمفكرة الاقتصادية وتحليل السوق..."):
-        client = genai.Client(api_key=api_key)
+        # إجبار الاتصال على v1beta لضمان عمل الموديلات الحديثة وأداة بحث جوجل
+        client = genai.Client(api_key=api_key, http_options={'api_version': 'v1beta'})
         now_utc = datetime.now(timezone.utc)
         saudi_time = f"{now_utc.strftime('%Y-%m-%d')} | {(now_utc.hour + 3) % 24:02d}:{now_utc.minute:02d} بتوقيت مكة"
         
@@ -175,10 +175,24 @@ if st.button("🚀 اضغط هنا للتحليل العميق والبحث ال
         - **الدخول:** (السعر الحالي) | **الهدف:** (رقم دقيق) | **وقف الخسارة:** (رقم دقيق)
         """
         
+        # اكتشاف الموديلات المتاحة تلقائياً في حسابك مع وضع قائمة احتياطية
+        candidate_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-2.0-flash"]
+        try:
+            dynamic_models = [
+                m.name.replace("models/", "")
+                for m in client.models.list()
+                if "flash" in m.name.lower() and "image" not in m.name.lower() and "audio" not in m.name.lower()
+            ]
+            if dynamic_models:
+                candidate_models = dynamic_models + candidate_models
+        except Exception:
+            pass
+
         search_tool = types.Tool(google_search=types.GoogleSearch())
         res_text = ""
         last_error = ""
-        for m_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]:
+        
+        for m_name in dict.fromkeys(candidate_models):
             try:
                 r = client.models.generate_content(
                     model=m_name,
@@ -205,13 +219,11 @@ if st.button("🚀 اضغط هنا للتحليل العميق والبحث ال
         else:
             st.error(f"⚠️ تعذر جلب التقرير من Gemini. السبب التقني: {last_error}")
 
-# 2. عرض التقرير المحفوظ مباشرة أسفل الزر الأحمر
 if st.session_state["saved_report"] and st.session_state["saved_asset"] == selected_asset_name:
     st.markdown('<div class="master-card">', unsafe_allow_html=True)
     st.markdown(st.session_state["saved_report"])
     st.markdown('</div>', unsafe_allow_html=True)
 
-# 3. بيانات المؤشرات والشارت في الأسفل
 asset_data = fetch_single_asset(asset_info["ticker"])
 if asset_data:
     m_cols = st.columns(3)
@@ -226,8 +238,6 @@ if asset_data:
     fig.add_trace(go.Scatter(x=df_plot.index, y=df_plot['EMA_20'], line=dict(color='#38bdf8', width=1.5), name="EMA 20"))
     fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=340, margin=dict(l=5, r=5, t=10, b=5))
     st.plotly_chart(fig, use_container_width=True)
-else:
-    st.info("ℹ️ البث الرقمي للشموع متوقف مؤقتاً من المصدر، لكن زر التحليل والأخبار في الأعلى يعمل بكامل طاقته.")
 
 if live_stream_mode:
     time.sleep(25)
