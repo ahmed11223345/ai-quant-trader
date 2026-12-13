@@ -34,7 +34,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("📈 AI Quant Trading Terminal")
-st.caption("منصة التحليل الكمي والذكاء الاصطناعي الفورية | مدعومة بنموذج Gemini 2.5 Flash")
+st.caption("منصة التحليل الكمي والذكاء الاصطناعي الفورية | مدعومة بنموذج Gemini 2.5 Flash-Lite")
 
 # 2. جلب مفتاح API تلقائياً من Secrets
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
@@ -137,7 +137,7 @@ if st.button("🚀 تشغيل التحليل الكمي بالذكاء الاص�
         m3.metric("الاتجاه (EMA 20/50)", "صاعد 🟢" if ema20_val > ema50_val else "هابط 🔴")
         m4.metric("الزخم (MACD)", "إيجابي" if macd_val > signal_val else "سلبي")
         
-        # استدعاء الذكاء الاصطناعي Gemini 2.5 Flash
+        # استدعاء الذكاء الاصطناعي Gemini 2.5 Flash-Lite
         prompt = f"""
         أنت محلل مالي كمي محترف (Quantitative Trader). حلل البيانات الفنية التالية للأصل ({selected_asset_name}) على إطار ({selected_tf_name}):
         - السعر الحالي: {current_price:.4f}
@@ -156,7 +156,7 @@ if st.button("🚀 تشغيل التحليل الكمي بالذكاء الاص�
         try:
             client = genai.Client(api_key=api_key)
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-2.5-flash-lite",
                 contents=prompt
             )
             st.subheader("🧠 توصية الذكاء الاصطناعي")
