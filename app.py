@@ -13,7 +13,6 @@ st.markdown("<style>.stApp{background:#070b14;color:#f3f4f6}.box-blue{background
 
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 twelve_key = st.secrets.get("TWELVE_DATA_API_KEY", os.environ.get("TWELVE_DATA_API_KEY", ""))
-
 if not api_key:
     st.error("⚠️ مفتاح GEMINI_API_KEY غير موجود في Secrets.")
     st.stop()
@@ -39,50 +38,37 @@ ASSETS = {
 def get_true_live_price(provider: str, live_sym: str) -> tuple:
     try:
         if provider == "BINANCE":
-            r = requests.get(f"https://api.binance.com/api/v3/ticker/price?symbol={live_sym}", timeout=2).json()
-            p = float(r.get("price", 0))
-            if p > 0:
-                return p, "Binance Live ⚡"
+            p = float(requests.get(f"https://api.binance.com/api/v3/ticker/price?symbol={live_sym}", timeout=2).json().get("price", 0))
+            if p > 0: return p, "Binance Live ⚡"
         elif provider == "TWELVE" and twelve_key:
-            r = requests.get(f"https://api.twelvedata.com/price?symbol={live_sym}&apikey={twelve_key}", timeout=2).json()
-            p = float(r.get("price", 0))
-            if p > 0:
-                return p, "TwelveData Spot ⚡"
-    except Exception:
-        pass
+            p = float(requests.get(f"https://api.twelvedata.com/price?symbol={live_sym}&apikey={twelve_key}", timeout=2).json().get("price", 0))
+            if p > 0: return p, "TwelveData Spot ⚡"
+    except Exception: pass
     return 0.0, "Fallback"
 
 class SelfLearningEngine:
     def __init__(self, db_path="quant_memory_v2.db"):
         self.db_path = db_path
-        self._init_db()
-
-    def _init_db(self):
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS shadow_trades (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, asset TEXT, regime TEXT, strategy TEXT, direction TEXT, entry REAL, tp REAL, sl REAL, status TEXT DEFAULT 'OPEN', pnl_r REAL DEFAULT 0.0)")
             conn.execute("CREATE TABLE IF NOT EXISTS strategy_weights (strategy TEXT PRIMARY KEY, alpha REAL DEFAULT 2.0, beta REAL DEFAULT 2.0)")
-            for st_name in ["MeanReversion", "TrendMomentum", "LiquidityTrap"]:
-                conn.execute("INSERT OR IGNORE INTO strategy_weights (strategy, alpha, beta) VALUES (?, 2.0, 2.0)", (st_name,))
+            for s in ["MeanReversion", "TrendMomentum", "LiquidityTrap"]:
+                conn.execute("INSERT OR IGNORE INTO strategy_weights (strategy, alpha, beta) VALUES (?, 2.0, 2.0)", (s,))
 
     def log_shadow_signal(self, asset, regime, strategy, direction, entry, tp, sl):
-        if "عرضي" in direction or "انتظار" in direction or entry <= 0:
-            return
+        if "عرضي" in direction or "انتظار" in direction or entry <= 0: return
         now_ts = int(time.time())
         with sqlite3.connect(self.db_path) as conn:
-            cur = conn.execute("SELECT ts FROM shadow_trades WHERE asset=? ORDER BY id DESC LIMIT 1", (asset,))
-            row = cur.fetchone()
-            if row and (now_ts - row[0]) < 720:
-                return
+            row = conn.execute("SELECT ts FROM shadow_trades WHERE asset=? ORDER BY id DESC LIMIT 1", (asset,)).fetchone()
+            if row and (now_ts - row[0]) < 720: return
             conn.execute("INSERT INTO shadow_trades (ts, asset, regime, strategy, direction, entry, tp, sl) VALUES (?,?,?,?,?,?,?,?)", (now_ts, asset, regime, strategy, direction, entry, tp, sl))
 
     def evaluate_and_learn(self, current_prices: dict):
         now_ts = int(time.time())
         with sqlite3.connect(self.db_path) as conn:
-            open_rows = conn.execute("SELECT id, ts, asset, strategy, direction, entry, tp, sl FROM shadow_trades WHERE status='OPEN'").fetchall()
-            for tid, ts, asset, strat, d_str, entry, tp, sl in open_rows:
+            for tid, ts, asset, strat, d_str, entry, tp, sl in conn.execute("SELECT id, ts, asset, strategy, direction, entry, tp, sl FROM shadow_trades WHERE status='OPEN'").fetchall():
                 curr_p = current_prices.get(asset, 0.0)
-                if curr_p <= 0:
-                    continue
+                if curr_p <= 0: continue
                 is_buy = "شراء" in d_str or "صاعد" in d_str
                 outcome, pnl_r = None, 0.0
                 if is_buy:
@@ -92,45 +78,9 @@ class SelfLearningEngine:
                     if curr_p <= tp: outcome, pnl_r = "WIN", 1.5
                     elif curr_p >= sl: outcome, pnl_r = "LOSS", -1.0
                 if not outcome and (now_ts - ts) >= 1200:
-                    diff = (curr_p - entry) if is_buy else (entry - curr_p)
-                    risk = abs(entry - sl) if abs(entry - sl) > 0 else 1e-6
-                    pnl_r = round(diff / risk, 2)
+                    pnl_r = round(((curr_p - entry) if is_buy else (entry - curr_p)) / (abs(entry - sl) or 1e-6), 2)
                     outcome = "WIN" if pnl_r > 0 else "LOSS"
                 if outcome:
                     conn.execute("UPDATE shadow_trades SET status=?, pnl_r=? WHERE id=?", (outcome, pnl_r, tid))
                     col = "alpha" if outcome == "WIN" else "beta"
-                    conn.execute(f"UPDATE strategy_weights SET {col} = {col} + 1.0 WHERE strategy=?", (strat,))
-
-    def get_weights(self):
-        with sqlite3.connect(self.db_path) as conn:
-            rows = conn.execute("SELECT strategy, alpha, beta FROM strategy_weights").fetchall()
-            return {r[0]: round(r[1] / (r[1] + r[2]), 3) for r in rows}
-
-    def get_stats(self):
-        with sqlite3.connect(self.db_path) as conn:
-            closed = conn.execute("SELECT status, pnl_r FROM shadow_trades WHERE status IN ('WIN', 'LOSS')").fetchall()
-            open_cnt = conn.execute("SELECT COUNT(*) FROM shadow_trades WHERE status='OPEN'").fetchone()[0]
-            if not closed:
-                return {"total": 0, "open": open_cnt, "win_rate": 0.0, "profit_factor": 0.0, "net_r": 0.0}
-            wins = [x[1] for x in closed if x[0] == "WIN"]
-            losses = [abs(x[1]) for x in closed if x[0] == "LOSS"]
-            wr = (len(wins) / len(closed)) * 100
-            pf = (sum(wins) / sum(losses)) if sum(losses) > 0 else float(len(wins))
-            return {"total": len(closed), "open": open_cnt, "win_rate": wr, "profit_factor": pf, "net_r": sum([x[1] for x in closed])}
-
-class RiskFirewall:
-    def __init__(self, balance: float, risk_pct: float, max_daily_loss_pct: float):
-        self.balance = balance
-        self.risk_pct = risk_pct
-        self.max_daily_loss_pct = max_daily_loss_pct
-
-    def check_status(self, net_r_today: float, kill_switch: bool):
-        if kill_switch:
-            return False, "🛑 تم تفعيل زر الإيقاف الطارئ (KILL SWITCH) يدوياً."
-        current_dd_pct = abs(min(0.0, net_r_today)) * self.risk_pct
-        if current_dd_pct >= self.max_daily_loss_pct:
-            return False, f"🛡️ قفل الحماية اليومي مُفعّل: وصل التراجع إلى {current_dd_pct:.1f}% (الحد الأقصى {self.max_daily_loss_pct}%)."
-        return True, "🟢 جدار الحماية نشط ومُؤمّن (ARMED)"
-
-    def calculate_kelly_size(self, win_prob: float, rr_ratio: float = 1.5):
-        p = max(0.01, min
+                    conn.execute(f"UPDATE strategy_weights SET {col} = {col} + 1.0
