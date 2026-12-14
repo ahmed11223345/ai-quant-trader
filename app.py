@@ -9,16 +9,7 @@ from google import genai
 from google.genai import types
 
 st.set_page_config(page_title="AI Quant Copilot", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
-
-st.markdown("""
-<style>
-.stApp { background-color: #090d16; color: #f3f4f6; }
-.box-blue { background: #1e293b; border: 2px solid #3b82f6; border-radius: 12px; padding: 14px; margin: 10px 0; direction: rtl; text-align: right; }
-.box-purple { background: #1e1b4b; border: 1.5px solid #8b5cf6; border-radius: 12px; padding: 14px; margin: 10px 0; direction: rtl; text-align: right; }
-.stButton>button { width: 100%; border-radius: 10px; font-weight: bold; min-height: 46px; }
-div[data-testid="stChatMessage"] { direction: rtl; text-align: right; background: #111827; border-radius: 10px; padding: 10px; }
-</style>
-""", unsafe_allow_html=True)
+st.markdown("""<style>.stApp{background:#090d16;color:#f3f4f6}.box-blue{background:#1e293b;border:2px solid #3b82f6;border-radius:12px;padding:14px;margin:10px 0;direction:rtl;text-align:right}.box-purple{background:#1e1b4b;border:1.5px solid #8b5cf6;border-radius:12px;padding:14px;margin:10px 0;direction:rtl;text-align:right}.stButton>button{width:100%;border-radius:10px;font-weight:bold;min-height:46px}div[data-testid="stChatMessage"]{direction:rtl;text-align:right;background:#111827;border-radius:10px;padding:10px}</style>""", unsafe_allow_html=True)
 
 api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 if not api_key:
@@ -86,4 +77,119 @@ def ask_ai(prompt_txt, use_search=False):
     err = ""
     for m in models:
         try:
-            cfg = types.GenerateContentConfig(
+            if tool:
+                r = client.models.generate_content(model=m, contents=prompt_txt, config=types.GenerateContentConfig(tools=tool))
+            else:
+                r = client.models.generate_content(model=m, contents=prompt_txt)
+            if r and r.text:
+                return r.text, ""
+        except Exception as e:
+            err = str(e)
+            try:
+                r = client.models.generate_content(model=m, contents=prompt_txt)
+                if r and r.text:
+                    return r.text, ""
+            except Exception as e2:
+                err = str(e2)
+    return "", err
+
+st.title("⚡ منصة البث الحي ومساعد التداول الذكي")
+
+if st.button("📡 رادار الفرص السريعة (مسح فوري لكل الأسواق — 10 إلى 15 دقيقة)"):
+    with st.spinner("⚡ مسح سريع..."):
+        def scan_one(item):
+            k, v = item
+            q = get_quant(v[0])
+            if not q:
+                return None
+            lev = 20 if ("BTC" in v[0] or "ETH" in v[0] or "NVDA" in v[0]) else 100
+            return {"الأصل": k, "السعر": f"{q['p']:,.4f}", "التوصية": q["sig"], "نسبة النجاح": f"{q['prob']:.1f}%", "الهدف": f"{q['tgt']:,.4f}", "الربح المتوقع": f"+{q['pct']*lev:.1f}%", "s": q["prob"] if "عرضي" not in q["sig"] else q["prob"]-25}
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            rows = [r for r in ex.map(scan_one, ASSETS.items()) if r]
+        if rows:
+            st.dataframe(pd.DataFrame(rows).sort_values("s", ascending=False).drop(columns=["s"]), use_container_width=True, hide_index=True)
+
+c1, c2, c3 = st.columns([2, 1, 1])
+with c1:
+    sel = st.selectbox("🎯 اختر الأصل:", list(ASSETS.keys()))
+    tk, tv_sym, sq = ASSETS[sel]
+with c2:
+    auto_ref = st.checkbox("🔴 تحديث تلقائي", value=False)
+with c3:
+    st.link_button("📈 شارت TradingView", f"https://www.tradingview.com/chart/?symbol={tv_sym}")
+
+with st.expander("🛡️ الحارس الذكي / إدخال سعر منصتك", expanded=False):
+    g1, g2 = st.columns(2)
+    t_stat = g1.selectbox("الحالة:", ["لا توجد صفقة", "شراء مفتوحة BUY 🟢", "بيع مفتوحة SELL 🔴"])
+    my_p = g2.number_input("سعرك:", min_value=0.0, value=0.0, format="%.4f")
+
+qd = get_quant(tk)
+act_p = my_p if my_p > 0 else (qd["p"] if qd else 0.0)
+
+if qd:
+    lv = 20 if ("BTC" in tk or "ETH" in tk or "NVDA" in tk) else 100
+    st.markdown(f'<div class="box-purple"><h4>🧮 التوقع الكمي (10-15 دقيقة) — {sel}</h4><b>الإشارة:</b> {qd["sig"]} | <b>نسبة النجاح:</b> {qd["prob"]:.1f}%<br><b>الهدف:</b> {qd["tgt"]:,.4f} | <b>الربح التقديري:</b> +{qd["pct"]*lv:.1f}% | <b>Z-Score:</b> {qd["z"]:+.2f} | <b>RSI-7:</b> {qd["rsi"]:.0f}</div>', unsafe_allow_html=True)
+
+if "rep" not in st.session_state:
+    st.session_state["rep"] = ""
+
+if st.button("🚀 تحليل الأخبار والمفكرة الاقتصادية القادمة + خطة الصفقة", type="primary"):
+    with st.spinner("⚡ جاري جلب الأخبار السريعة..."):
+        now_sa = f"{datetime.now(timezone.utc).strftime('%Y-%m-%d')} | {(datetime.now(timezone.utc).hour + 3) % 24:02d}:{datetime.now(timezone.utc).minute:02d} مكة"
+        ctx = f"السعر={act_p:.4f}، الإشارة={qd['sig']}، النجاح={qd['prob']:.1f}%" if qd else f"السعر={act_p:.4f}"
+        g_txt = f"صفقة المستخدم: {t_stat} بسعر {my_p}. ابدأ بقرار الحارس." if t_stat != "لا توجد صفقة" else ""
+        pr = f"أنت مستشار تداول كمي سريع. الوقت: {now_sa}. الأصل: {sel}. ابحث باختصار عن: {sq} والمفكرة الاقتصادية القادمة. {g_txt} البيانات: {ctx}. أجب بنقاط مختصرة جداً بالعربية: 1. القرار ونسبة النجاح 2. أهم خبر قادم وتأثيره 3. الدخول ({act_p:.4f})، الهدف، وقف الخسارة."
+        txt, er = ask_ai(pr, use_search=True)
+        if txt:
+            st.session_state["rep"] = txt
+        else:
+            st.error(f"⚠️ خطأ: {er}")
+
+if st.session_state["rep"]:
+    st.markdown(f'<div class="box-blue">{st.session_state["rep"]}</div>', unsafe_allow_html=True)
+
+st.divider()
+st.subheader("🤖 تحدث مع مستشارك الكمي (استجابة سريعة)")
+
+if "msgs" not in st.session_state:
+    st.session_state["msgs"] = [{"role": "assistant", "content": "أهلاً يا أحمد! أنا شايف حركة السوق والرادار الكمي قدامي وجاهز للرد السريع. اسألني عن أي صفقة أو خطة تداول."}]
+
+b1, b2, b3 = st.columns(3)
+qq = None
+if b1.button("💡 أقوى صفقة الآن"):
+    qq = f"إيه أقوى صفقة سريعة (10-15 دقيقة) في {sel} دلوقتي؟"
+if b2.button("🛡️ قيّم صفقتي"):
+    qq = f"قيّم وضعي: {t_stat} بسعر {my_p} على {sel}."
+if b3.button("🗑️ مسح الشات"):
+    st.session_state["msgs"] = [{"role": "assistant", "content": "تم مسح المحادثة. جاهز لأي سؤال!"}]
+    st.rerun()
+
+for m in st.session_state["msgs"]:
+    with st.chat_message(m["role"]):
+        st.markdown(m["content"])
+
+u_in = st.chat_input("اكتب سؤالك هنا...")
+f_msg = qq if qq else u_in
+
+if f_msg:
+    st.session_state["msgs"].append({"role": "user", "content": f_msg})
+    with st.chat_message("user"):
+        st.markdown(f_msg)
+    with st.chat_message("assistant"):
+        with st.spinner("⚡ ثوانٍ..."):
+            m_ctx = f"الأصل: {sel} | السعر: {act_p:.4f} | الإشارة: {qd['sig']} | النجاح: {qd['prob']:.1f}% | الصفقة: {t_stat} ({my_p})" if qd else f"الأصل: {sel} | السعر: {act_p:.4f}"
+            hist = "\n".join([f"{x['role']}: {x['content']}" for x in st.session_state["msgs"][-4:]])
+            need_web = any(w in f_msg for w in ["خبر", "أخبار", "مفكرة", "اقتصاد", "فيدرالي", "تضخم", "فائدة"])
+            cp = f"أنت مساعد تداول كمي مصري ذكي وسريع. أجب باختصار ووضوح. بيانات الشاشة: {m_ctx}. الحوار:\n{hist}"
+            ans, er = ask_ai(cp, use_search=need_web)
+            if not ans:
+                ans = f"⚠️ خطأ: {er}"
+            st.markdown(ans)
+            st.session_state["msgs"].append({"role": "assistant", "content": ans})
+
+if qd:
+    st.line_chart(qd["chart"], height=250)
+
+if auto_ref:
+    time.sleep(25)
+    st.rerun()
