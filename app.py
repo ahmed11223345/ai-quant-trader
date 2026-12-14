@@ -83,8 +83,7 @@ def get_quant(ticker):
 
 def ask_ai(prompt_txt, use_search=False):
     client = get_client()
-    # ترتيب الموديلات من الأسرع للأقوى لتقليل وقت الانتظار لأقصى حد
-    models = ["gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-flash"]
+    models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
     tool = [types.Tool(google_search=types.GoogleSearch())] if use_search else None
     err = ""
     for m in models:
@@ -95,7 +94,12 @@ def ask_ai(prompt_txt, use_search=False):
                 return r.text, ""
         except Exception as e:
             err = str(e)
-            continue
+            try:
+                r = client.models.generate_content(model=m, contents=prompt_txt)
+                if r and r.text:
+                    return r.text, ""
+            except Exception as e2:
+                err = str(e2)
     return "", err
 
 st.title("⚡ منصة البث الحي ومساعد التداول الذكي")
@@ -176,7 +180,6 @@ if f_msg:
         with st.spinner("⚡ ثوانٍ..."):
             m_ctx = f"الأصل: {sel} | السعر: {act_p:.4f} | الإشارة: {qd['sig']} | النجاح: {qd['prob']:.1f}% | الصفقة: {t_stat} ({my_p})" if qd else f"الأصل: {sel} | السعر: {act_p:.4f}"
             hist = "\n".join([f"{x['role']}: {x['content']}" for x in st.session_state["msgs"][-4:]])
-            # تفعيل بحث جوجل في الشات فقط إذا سأل المستخدم عن أخبار أو مفكرة لتسريع باقي الأسئلة 5 أضعاف
             need_web = any(w in f_msg for w in ["خبر", "أخبار", "مفكرة", "اقتصاد", "فيدرالي", "تضخم", "فائدة"])
             cp = f"أنت مساعد تداول كمي مصري ذكي وسريع. أجب باختصار ووضوح. بيانات الشاشة: {m_ctx}. الحوار:\n{hist}"
             ans, er = ask_ai(cp, use_search=need_web)
@@ -186,10 +189,4 @@ if f_msg:
 
 if qd:
     dp = qd["df"].tail(60)
-    fig = go.Figure(data=[go.Candlestick(x=dp.index, open=dp['Open'], high=dp['High'], low=dp['Low'], close=dp['Close'], name="السعر"), go.Scatter(x=dp.index, y=dp['EMA20'], line=dict(color='#38bdf8', width=1.5), name="EMA20")])
-    fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=280, margin=dict(l=5, r=5, t=10, b=5))
-    st.plotly_chart(fig, use_container_width=True)
-
-if auto_ref:
-    time.sleep(25)
-    st.rerun()
+    fig = go.Figure(data=[go.Candlestick(x=dp.index,
