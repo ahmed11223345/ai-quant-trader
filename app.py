@@ -20,7 +20,6 @@ if not api_key:
 def get_client():
     return genai.Client(api_key=api_key, http_options={'api_version': 'v1beta'})
 
-# (الرمز الأساسي, الرمز البديل الاحتياطي, رمز TradingView, استعلام البحث)
 ASSETS = {
     "الذهب الفوري (XAU/USD)": ("XAUUSD=X", "GC=F", "OANDA:XAUUSD", "XAUUSD spot gold live price now"),
     "الذهب الآجل (Gold Futures)": ("GC=F", "XAUUSD=X", "COMEX:GC1!", "Gold futures GC live price now"),
@@ -34,7 +33,7 @@ ASSETS = {
     "إنفيديا (NVIDIA)": ("NVDA", "NVDA", "NASDAQ:NVDA", "NVIDIA NVDA live stock price now")
 }
 
-@st.cache_data(ttl=25)
+@st.cache_data(ttl=20)
 def get_quant(ticker, backup_ticker=None):
     for tk_try in [ticker, backup_ticker]:
         if not tk_try:
@@ -44,13 +43,19 @@ def get_quant(ticker, backup_ticker=None):
             df = t_obj.history(period="2d", interval="5m")
             if df is None or len(df) < 20:
                 df = t_obj.history(period="5d", interval="15m")
-            if df is None or len(df) < 20:
-                df = t_obj.history(period="1mo", interval="1h")
             if df is None or len(df) < 15:
                 continue
 
             c = df['Close'].dropna().astype(float)
             p = float(c.iloc[-1])
+            # محاولة جلب أحدث سعر لحظي من fast_info إذا كان متاحاً
+            try:
+                fi_p = float(t_obj.fast_info.get('lastPrice', 0))
+                if fi_p > 0 and abs(fi_p - p) / p < 0.03:
+                    p = fi_p
+            except Exception:
+                pass
+
             if p <= 0:
                 continue
 
@@ -82,8 +87,9 @@ def get_quant(ticker, backup_ticker=None):
             else:
                 sig, prob, tgt = "تذبذب عرضي 🟡", max(up, 100-up), float(np.percentile(end_p, 65))
 
+            delta_move = tgt - p
             chart_df = pd.DataFrame({"السعر": c, "EMA20": c.ewm(span=20, adjust=False).mean()}).tail(60)
-            return {"chart": chart_df, "p": p, "z": z, "rsi": rsi, "sig": sig, "prob": prob, "tgt": tgt, "pct": abs((tgt-p)/p)*100, "src": tk_try}
+            return {"chart": chart_df, "p": p, "z": z, "rsi": rsi, "sig": sig, "prob": prob, "delta": delta_move, "pct": abs(delta_move/p)*100, "src": tk_try}
         except Exception:
             continue
     return None
@@ -121,7 +127,8 @@ if st.button("📡 رادار الفرص السريعة (مسح فوري لكل 
             if not q:
                 return None
             lev = 20 if ("BTC" in v[0] or "ETH" in v[0] or "NVDA" in v[0]) else 100
-            return {"الأصل": k, "السعر": f"{q['p']:,.4f}", "التوصية": q["sig"], "نسبة النجاح": f"{q['prob']:.1f}%", "الهدف": f"{q['tgt']:,.4f}", "الربح المتوقع": f"+{q['pct']*lev:.1f}%", "s": q["prob"] if "عرضي" not in q["sig"] else q["prob"]-25}
+            tgt_val = q['p'] + q['delta']
+            return {"الأصل": k, "السعر": f"{q['p']:,.4f}", "التوصية": q["sig"], "نسبة النجاح": f"{q['prob']:.1f}%", "الهدف": f"{tgt_val:,.4f}", "الربح المتوقع": f"+{q['pct']*lev:.1f}%", "s": q["prob"] if "عرضي" not in q["sig"] else q["prob"]-25}
         with ThreadPoolExecutor(max_workers=10) as ex:
             rows = [r for r in ex.map(scan_one, ASSETS.items()) if r]
         if rows:
@@ -136,17 +143,23 @@ with c2:
 with c3:
     st.link_button("📈 شارت TradingView", f"https://www.tradingview.com/chart/?symbol={tv_sym}")
 
-with st.expander("🛡️ الحارس الذكي / إدخال سعر منصتك", expanded=False):
-    g1, g2 = st.columns(2)
-    t_stat = g1.selectbox("الحالة:", ["لا توجد صفقة", "شراء مفتوحة BUY 🟢", "بيع مفتوحة SELL 🔴"])
-    my_p = g2.number_input("سعرك:", min_value=0.0, value=0.0, format="%.4f")
+# خانة معايرة سعر منصتك مباشرة لضمان تطابق الأرقام 100%
+m1, m2 = st.columns(2)
+with m1:
+    my_p = st.number_input("🎯 سعر منصتك الحالي (للمعايرة الدقيقة - اختياري):", min_value=0.0, value=0.0, format="%.4f", help="اكتب السعر الظاهر على منصتك الآن ليتم حساب الهدف ووقف الخسارة عليه بدقة")
+with m2:
+    t_stat = st.selectbox("🛡️ حالة صفقتك:", ["لا توجد صفقة", "شراء مفتوحة BUY 🟢", "بيع مفتوحة SELL 🔴"])
 
 qd = get_quant(tk, b_tk)
+# السعر المعتمد للمعايرة: إذا أدخلت سعر منصتك يُستخدم كأساس ويُضاف إليه مقدار الحركة الكمية
 act_p = my_p if my_p > 0 else (qd["p"] if qd else 0.0)
+cal_tgt = (act_p + qd["delta"]) if (qd and act_p > 0) else 0.0
+cal_sl = (act_p - (qd["delta"] * 0.65)) if (qd and act_p > 0) else 0.0
 
 if qd:
     lv = 20 if ("BTC" in tk or "ETH" in tk or "NVDA" in tk) else 100
-    st.markdown(f'<div class="box-purple"><h4>🧮 التوقع الكمي (10-15 دقيقة) — {sel} (سعر: {act_p:,.4f})</h4><b>الإشارة:</b> {qd["sig"]} | <b>نسبة النجاح:</b> {qd["prob"]:.1f}%<br><b>الهدف:</b> {qd["tgt"]:,.4f} | <b>الربح التقديري:</b> +{qd["pct"]*lv:.1f}% | <b>Z-Score:</b> {qd["z"]:+.2f} | <b>RSI-7:</b> {qd["rsi"]:.0f}</div>', unsafe_allow_html=True)
+    src_note = " (معاير على سعر منصتك ✅)" if my_p > 0 else f" (مصدر: {qd['src']})"
+    st.markdown(f'<div class="box-purple"><h4>🧮 التوقع الكمي (10-15 دقيقة) — {sel}{src_note}</h4><b>السعر المعتمد:</b> {act_p:,.4f} | <b>الإشارة:</b> {qd["sig"]} | <b>نسبة النجاح:</b> {qd["prob"]:.1f}%<br><b>الهدف المتوقع:</b> {cal_tgt:,.4f} | <b>وقف الخسارة:</b> {cal_sl:,.4f} | <b>الربح التقديري:</b> +{qd["pct"]*lv:.1f}%</div>', unsafe_allow_html=True)
 
 if "rep" not in st.session_state:
     st.session_state["rep"] = ""
@@ -154,9 +167,9 @@ if "rep" not in st.session_state:
 if st.button("🚀 تحليل الأخبار والمفكرة الاقتصادية القادمة + خطة الصفقة", type="primary"):
     with st.spinner("⚡ جاري جلب الأخبار السريعة..."):
         now_sa = f"{datetime.now(timezone.utc).strftime('%Y-%m-%d')} | {(datetime.now(timezone.utc).hour + 3) % 24:02d}:{datetime.now(timezone.utc).minute:02d} مكة"
-        ctx = f"السعر الحي={act_p:.4f}، الإشارة={qd['sig']}، النجاح={qd['prob']:.1f}%" if qd else f"ابحث عن السعر الحي لـ {sq}"
+        ctx = f"السعر المعتمد={act_p:.4f}، الإشارة={qd['sig']}، الهدف الكمي={cal_tgt:.4f}، وقف الخسارة={cal_sl:.4f}، النجاح={qd['prob']:.1f}%" if qd else f"السعر={act_p:.4f}"
         g_txt = f"صفقة المستخدم: {t_stat} بسعر {my_p}. ابدأ بقرار الحارس." if t_stat != "لا توجد صفقة" else ""
-        pr = f"أنت مستشار تداول كمي سريع. الوقت: {now_sa}. الأصل: {sel}. ابحث في جوجل عن: {sq} والمفكرة الاقتصادية القادمة. {g_txt} البيانات: {ctx}. أجب بنقاط مختصرة جداً بالعربية: 1. القرار ونسبة النجاح 2. أهم خبر قادم وتأثيره 3. الدخول، الهدف، وقف الخسارة."
+        pr = f"أنت مستشار تداول كمي سريع. الوقت: {now_sa}. الأصل: {sel}. ابحث في جوجل عن: {sq} والمفكرة الاقتصادية القادمة. {g_txt} التزم بالسعر المعتمد في البيانات: {ctx}. أجب بنقاط مختصرة جداً بالعربية: 1. القرار ونسبة النجاح 2. أهم خبر قادم وتأثيره 3. الدخول ({act_p:.4f})، الهدف ({cal_tgt:.4f})، وقف الخسارة ({cal_sl:.4f})."
         txt, er = ask_ai(pr, use_search=True)
         if txt:
             st.session_state["rep"] = txt
@@ -197,13 +210,11 @@ if f_msg:
     with st.chat_message("assistant"):
         with st.spinner("⚡ ثوانٍ..."):
             if act_p > 0 and qd:
-                m_ctx = f"السوق مفتوح وشغال. الأصل: {sel} | السعر الحي: {act_p:.4f} | الإشارة: {qd['sig']} | النجاح: {qd['prob']:.1f}% | الهدف المقترح: {qd['tgt']:.4f} | الصفقة: {t_stat} ({my_p})"
-            elif act_p > 0:
-                m_ctx = f"السوق مفتوح وشغال. الأصل: {sel} | السعر الحي: {act_p:.4f} | الصفقة: {t_stat} ({my_p})"
+                m_ctx = f"السوق مفتوح وشغال. الأصل: {sel} | السعر المعتمد على منصة المستخدم: {act_p:.4f} | الإشارة: {qd['sig']} | النجاح: {qd['prob']:.1f}% | الهدف المحسوب: {cal_tgt:.4f} | وقف الخسارة المحسوب: {cal_sl:.4f} | الصفقة: {t_stat}"
             else:
-                m_ctx = f"السوق مفتوح وشغال. الأصل: {sel}. ابحث في جوجل عن ({sq}) لمعرفة السعر اللحظي الآن وأعطِ أرقاماً حقيقية."
+                m_ctx = f"السوق مفتوح وشغال. الأصل: {sel}. ابحث في جوجل عن ({sq}) لمعرفة السعر اللحظي الآن."
             hist = "\n".join([f"{x['role']}: {x['content']}" for x in st.session_state["msgs"][-4:]])
-            cp = f"أنت مساعد تداول كمي مصري ذكي وسريع. السوق مفتوح الآن، لا تقل أبداً أن السوق مغلق. أجب باختصار ووضوح بأرقام الدخول والهدف ووقف الخسارة. بيانات الشاشة: {m_ctx}. الحوار:\n{hist}"
+            cp = f"أنت مساعد تداول كمي مصري ذكي وسريع. التزم تماماً بالسعر المعتمد في البيانات ({act_p:.4f}) ولا تغيره بسعر العقود الآجلة. أجب باختصار ووضوح بأرقام الدخول والهدف ووقف الخسارة. بيانات الشاشة: {m_ctx}. الحوار:\n{hist}"
             ans, er = ask_ai(cp, use_search=True)
             if not ans:
                 ans = f"⚠️ خطأ: {er}"
