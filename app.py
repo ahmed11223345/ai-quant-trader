@@ -1,4 +1,5 @@
 import os, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import streamlit as st
 import yfinance as yf
@@ -24,6 +25,10 @@ api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 if not api_key:
     st.error("⚠️ مفتاح GEMINI_API_KEY غير موجود.")
     st.stop()
+
+@st.cache_resource
+def get_client():
+    return genai.Client(api_key=api_key, http_options={'api_version': 'v1beta'})
 
 ASSETS = {
     "الذهب الفوري (XAU/USD)": ("XAUUSD=X", "OANDA:XAUUSD", "XAUUSD spot gold live price news Fed today"),
@@ -52,12 +57,13 @@ def get_quant(ticker):
         sma, std = c.rolling(20).mean().iloc[-1], c.rolling(20).std().iloc[-1]
         z = float((p - sma) / std) if std > 0 else 0.0
         d = c.diff()
-        rs = d.clip(lower=0).rolling(7).mean() / np.where((-d.clip(upper=0)).rolling(7).mean() == 0, 1e-9, (-d.clip(upper=0)).rolling(7).mean())
+        loss_m = (-d.clip(upper=0)).rolling(7).mean()
+        rs = d.clip(lower=0).rolling(7).mean() / np.where(loss_m == 0, 1e-9, loss_m)
         rsi = float((100 - (100 / (1 + rs))).iloc[-1])
         ret = np.log(c / c.shift(1)).dropna().tail(50)
         vol, drift = float(ret.std()), float(ret.mean())
         np.random.seed(42)
-        paths = p * np.exp(np.cumsum(np.random.normal(0.4 * drift - 0.35 * z * vol, vol, (800, 3)), axis=1))
+        paths = p * np.exp(np.cumsum(np.random.normal(0.4 * drift - 0.35 * z * vol, vol, (500, 3)), axis=1))
         end_p = paths[:, -1]
         up = float(np.mean(end_p > p) * 100)
         if z <= -1.2 or rsi <= 30:
@@ -75,39 +81,35 @@ def get_quant(ticker):
     except Exception:
         return None
 
-def ask_ai(prompt_txt):
-    client = genai.Client(api_key=api_key, http_options={'api_version': 'v1beta'})
-    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-2.0-flash"]
-    try:
-        dyn = [m.name.replace("models/", "") for m in client.models.list() if "flash" in m.name.lower() and "image" not in m.name.lower() and "audio" not in m.name.lower()]
-        models = dyn + models
-    except Exception:
-        pass
-    tool = types.Tool(google_search=types.GoogleSearch())
+def ask_ai(prompt_txt, use_search=False):
+    client = get_client()
+    # ترتيب الموديلات من الأسرع للأقوى لتقليل وقت الانتظار لأقصى حد
+    models = ["gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-flash"]
+    tool = [types.Tool(google_search=types.GoogleSearch())] if use_search else None
     err = ""
-    for m in dict.fromkeys(models):
+    for m in models:
         try:
-            r = client.models.generate_content(model=m, contents=prompt_txt, config=types.GenerateContentConfig(tools=[tool]))
-            if r and r.text: return r.text, ""
+            cfg = types.GenerateContentConfig(tools=tool, temperature=0.3) if tool else types.GenerateContentConfig(temperature=0.4)
+            r = client.models.generate_content(model=m, contents=prompt_txt, config=cfg)
+            if r and r.text:
+                return r.text, ""
         except Exception as e:
             err = str(e)
-            try:
-                r = client.models.generate_content(model=m, contents=prompt_txt)
-                if r and r.text: return r.text, ""
-            except Exception as e2:
-                err = str(e2)
+            continue
     return "", err
 
 st.title("⚡ منصة البث الحي ومساعد التداول الذكي")
 
-if st.button("📡 رادار الفرص السريعة (مسح كل الأسواق لصفقات الـ 10–15 دقيقة القادمة)"):
-    with st.spinner("📡 جاري مسح الأسواق..."):
-        rows = []
-        for k, v in ASSETS.items():
+if st.button("📡 رادار الفرص السريعة (مسح فوري لكل الأسواق — 10 إلى 15 دقيقة)"):
+    with st.spinner("⚡ مسح متوازي سريع..."):
+        def scan_one(item):
+            k, v = item
             q = get_quant(v[0])
-            if q:
-                lev = 20 if ("BTC" in v[0] or "ETH" in v[0] or "NVDA" in v[0]) else 100
-                rows.append({"الأصل": k, "السعر": f"{q['p']:,.4f}", "التوصية": q["sig"], "نسبة النجاح": f"{q['prob']:.1f}%", "الهدف": f"{q['tgt']:,.4f}", "الربح المتوقع": f"+{q['pct']*lev:.1f}%", "s": q["prob"] if "عرضي" not in q["sig"] else q["prob"]-25})
+            if not q: return None
+            lev = 20 if ("BTC" in v[0] or "ETH" in v[0] or "NVDA" in v[0]) else 100
+            return {"الأصل": k, "السعر": f"{q['p']:,.4f}", "التوصية": q["sig"], "نسبة النجاح": f"{q['prob']:.1f}%", "الهدف": f"{q['tgt']:,.4f}", "الربح المتوقع": f"+{q['pct']*lev:.1f}%", "s": q["prob"] if "عرضي" not in q["sig"] else q["prob"]-25}
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            rows = [r for r in ex.map(scan_one, ASSETS.items()) if r]
         if rows:
             st.dataframe(pd.DataFrame(rows).sort_values("s", ascending=False).drop(columns=["s"]), use_container_width=True, hide_index=True)
 
@@ -135,12 +137,12 @@ if qd:
 if "rep" not in st.session_state: st.session_state["rep"] = ""
 
 if st.button("🚀 تحليل الأخبار والمفكرة الاقتصادية القادمة + خطة الصفقة", type="primary"):
-    with st.spinner("⏳ جاري فحص المفكرة الاقتصادية والأخبار..."):
+    with st.spinner("⚡ جاري جلب الأخبار السريعة..."):
         now_sa = f"{datetime.now(timezone.utc).strftime('%Y-%m-%d')} | {(datetime.now(timezone.utc).hour + 3) % 24:02d}:{datetime.now(timezone.utc).minute:02d} مكة"
         ctx = f"السعر={act_p:.4f}، الإشارة={qd['sig']}، النجاح={qd['prob']:.1f}%" if qd else f"السعر={act_p:.4f}"
-        g_txt = f"⚠️ صفقة المستخدم: {t_stat} بسعر {my_p}. ابدأ بقرار الحارس." if t_stat != "لا توجد صفقة" else ""
-        pr = f"أنت مستشار تداول كمي. الوقت: {now_sa}. الأصل: {sel}. ابحث في جوجل عن: {sq} والمفكرة الاقتصادية القادمة. {g_txt} البيانات: {ctx}. اكتب بالعربية: 1. القرار ونسبة النجاح 2. أهم أخبار المفكرة القادمة 3. خطة صفقة 10-15 دقيقة (الدخول {act_p:.4f}، الهدف، وقف الخسارة)."
-        txt, er = ask_ai(pr)
+        g_txt = f"صفقة المستخدم: {t_stat} بسعر {my_p}. ابدأ بقرار الحارس." if t_stat != "لا توجد صفقة" else ""
+        pr = f"أنت مستشار تداول كمي سريع. الوقت: {now_sa}. الأصل: {sel}. ابحث باختصار عن: {sq} والمفكرة الاقتصادية القادمة. {g_txt} البيانات: {ctx}. أجب بنقاط مختصرة جداً ومباشرة بالعربية: 1. القرار ونسبة النجاح 2. أهم خبر قادم وتأثيره 3. الدخول ({act_p:.4f})، الهدف، وقف الخسارة."
+        txt, er = ask_ai(pr, use_search=True)
         if txt: st.session_state["rep"] = txt
         else: st.error(f"⚠️ خطأ: {er}")
 
@@ -148,14 +150,14 @@ if st.session_state["rep"]:
     st.markdown(f'<div class="box-blue">{st.session_state["rep"]}</div>', unsafe_allow_html=True)
 
 st.divider()
-st.subheader("🤖 تحدث مع مستشارك الكمي (شايف السوق والرادار معاك)")
+st.subheader("🤖 تحدث مع مستشارك الكمي (استجابة سريعة)")
 
 if "msgs" not in st.session_state:
-    st.session_state["msgs"] = [{"role": "assistant", "content": "أهلاً يا أحمد! أنا شايف حركة السوق والرادار الكمي قدامي. اسألني عن أي صفقة أو فكرة تداول دلوقتي."}]
+    st.session_state["msgs"] = [{"role": "assistant", "content": "أهلاً يا أحمد! أنا شايف حركة السوق والرادار الكمي قدامي وجاهز للرد السريع. اسألني عن أي صفقة أو خطة تداول."}]
 
 b1, b2, b3 = st.columns(3)
 qq = None
-if b1.button("💡 أقوى صفقة الآن"): qq = f"إيه أقوى صفقة سريعة (10-15 دقيقة) في {sel} دلوقتي بناءً على السوق والأخبار؟"
+if b1.button("💡 أقوى صفقة الآن"): qq = f"إيه أقوى صفقة سريعة (10-15 دقيقة) في {sel} دلوقتي؟"
 if b2.button("🛡️ قيّم صفقتي"): qq = f"قيّم وضعي: {t_stat} بسعر {my_p} على {sel}."
 if b3.button("🗑️ مسح الشات"):
     st.session_state["msgs"] = [{"role": "assistant", "content": "تم مسح المحادثة. جاهز لأي سؤال!"}]
@@ -164,18 +166,20 @@ if b3.button("🗑️ مسح الشات"):
 for m in st.session_state["msgs"]:
     with st.chat_message(m["role"]): st.markdown(m["content"])
 
-u_in = st.chat_input("اكتب سؤالك أو فكرتك هنا...")
+u_in = st.chat_input("اكتب سؤالك هنا...")
 f_msg = qq if qq else u_in
 
 if f_msg:
     st.session_state["msgs"].append({"role": "user", "content": f_msg})
     with st.chat_message("user"): st.markdown(f_msg)
     with st.chat_message("assistant"):
-        with st.spinner("🧠 جاري التفكير..."):
+        with st.spinner("⚡ ثوانٍ..."):
             m_ctx = f"الأصل: {sel} | السعر: {act_p:.4f} | الإشارة: {qd['sig']} | النجاح: {qd['prob']:.1f}% | الصفقة: {t_stat} ({my_p})" if qd else f"الأصل: {sel} | السعر: {act_p:.4f}"
-            hist = "\n".join([f"{x['role']}: {x['content']}" for x in st.session_state["msgs"][-6:]])
-            cp = f"أنت مساعد تداول كمي مصري ذكي. بيانات الشاشة الحية: {m_ctx}. الحوار السابق:\n{hist}\nأجب بذكاء واستخدم بحث جوجل للأخبار إذا لزم."
-            ans, er = ask_ai(cp)
+            hist = "\n".join([f"{x['role']}: {x['content']}" for x in st.session_state["msgs"][-4:]])
+            # تفعيل بحث جوجل في الشات فقط إذا سأل المستخدم عن أخبار أو مفكرة لتسريع باقي الأسئلة 5 أضعاف
+            need_web = any(w in f_msg for w in ["خبر", "أخبار", "مفكرة", "اقتصاد", "فيدرالي", "تضخم", "فائدة"])
+            cp = f"أنت مساعد تداول كمي مصري ذكي وسريع. أجب باختصار ووضوح. بيانات الشاشة: {m_ctx}. الحوار:\n{hist}"
+            ans, er = ask_ai(cp, use_search=need_web)
             if not ans: ans = f"⚠️ خطأ: {er}"
             st.markdown(ans)
             st.session_state["msgs"].append({"role": "assistant", "content": ans})
@@ -183,7 +187,7 @@ if f_msg:
 if qd:
     dp = qd["df"].tail(60)
     fig = go.Figure(data=[go.Candlestick(x=dp.index, open=dp['Open'], high=dp['High'], low=dp['Low'], close=dp['Close'], name="السعر"), go.Scatter(x=dp.index, y=dp['EMA20'], line=dict(color='#38bdf8', width=1.5), name="EMA20")])
-    fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=300, margin=dict(l=5, r=5, t=10, b=5))
+    fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=280, margin=dict(l=5, r=5, t=10, b=5))
     st.plotly_chart(fig, use_container_width=True)
 
 if auto_ref:
