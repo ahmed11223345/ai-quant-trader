@@ -396,26 +396,40 @@ with tab_live:
         gemini_key = st.secrets.get("GEMINI_API_KEY", "")
         if gemini_key:
             with st.spinner("جاري الاستماع وتحليل وضع المحفظة..."):
-                try:
-                    ai_client = genai.Client(api_key=gemini_key)
-                    context_summary = (
-                        f"أنت المساعد الذكي لنظام التداول 10D Autonomous Sniper. "
-                        f"الرصيد الحالي في حساب Capital.com التجريبي: {bal}$، "
-                        f"الربح/الخسارة المفتوحة: {pnl}$، "
-                        f"عدد الصفقات المفتوحة: {len(open_positions)}، "
-                        f"نتائج مسح الرادار الآن: {json.dumps(scan_results, ensure_ascii=False)}. "
-                        f"أجب على سؤال المستخدم الصوتي باللهجة المصرية الواضحة وبشكل عملي ومختصر."
-                    )
-                    response = ai_client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=[
-                            context_summary,
-                            types.Part.from_bytes(data=audio_val.read(), mime_type="audio/wav")
-                        ]
-                    )
-                    st.success(f"🤖 **رد القناص:** {response.text}")
-                except Exception as e:
-                    st.error(f"حدث خطأ في معالجة الصوت: {e}")
+                ai_client = genai.Client(api_key=gemini_key)
+                audio_bytes = audio_val.read()
+                context_summary = (
+                    f"أنت المساعد الذكي لنظام التداول 10D Autonomous Sniper. "
+                    f"الرصيد الحالي في حساب Capital.com التجريبي: {bal}$، "
+                    f"الربح/الخسارة المفتوحة: {pnl}$، "
+                    f"عدد الصفقات المفتوحة: {len(open_positions)}، "
+                    f"نتائج مسح الرادار الآن: {json.dumps(scan_results, ensure_ascii=False)}. "
+                    f"أجب على سؤال المستخدم الصوتي باللهجة المصرية الواضحة وبشكل عملي ومختصر."
+                )
+                # التبديل التلقائي بين الموديلات لتجنب أي زحمة على السيرفر
+                models_chain = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-pro"]
+                reply_text = None
+                last_err = None
+                for m_name in models_chain:
+                    try:
+                        response = ai_client.models.generate_content(
+                            model=m_name,
+                            contents=[
+                                context_summary,
+                                types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav")
+                            ]
+                        )
+                        reply_text = response.text
+                        break
+                    except Exception as e:
+                        last_err = e
+                        time.sleep(0.5)
+                        continue
+
+                if reply_text:
+                    st.success(f"🤖 **رد القناص:** {reply_text}")
+                else:
+                    st.warning("السيرفرات مزدحمة لحظياً، جرب تضغط على المايكروفون تاني بعد ثواني.")
         else:
             st.warning("مفتاح GEMINI_API_KEY غير موجود في Secrets.")
 
