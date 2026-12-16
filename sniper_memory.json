@@ -1,0 +1,12 @@
+{
+  "weights": {
+    "kalman_trend": 25.0,
+    "ema_alignment": 20.0,
+    "rsi_momentum": 15.0,
+    "rvol_liquidity": 20.0,
+    "atr_volatility": 20.0
+  },
+  "open_signals": {},
+  "closed_trades": [],
+  "last_updated": "2026-12-16T23:34:31.583825+00:00"
+}
