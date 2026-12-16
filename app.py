@@ -31,7 +31,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# تهيئة حالة الجلسة (Session State)
 if "kill_switch" not in st.session_state:
     st.session_state.kill_switch = False
 if "auto_trade" not in st.session_state:
@@ -408,7 +407,7 @@ with tab_live:
                         f"أجب على سؤال المستخدم الصوتي باللهجة المصرية الواضحة وبشكل عملي ومختصر."
                     )
                     response = ai_client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=[
                             context_summary,
                             types.Part.from_bytes(data=audio_val.read(), mime_type="audio/wav")
