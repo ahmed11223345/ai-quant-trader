@@ -1,313 +1,491 @@
-import os, time, sqlite3, hashlib, hmac, requests
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 import streamlit as st
-import yfinance as yf
 import pandas as pd
 import numpy as np
+import requests
+import time
+import json
+from datetime import datetime, timezone
 from google import genai
 from google.genai import types
 
-st.set_page_config(page_title="7D Autonomous Quant Core V2.0", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
-st.markdown("<style>.stApp{background:#070b14;color:#f3f4f6}.box-blue{background:#111c33;border:1.5px solid #3b82f6;border-radius:12px;padding:15px;margin:10px 0;direction:rtl;text-align:right}.box-purple{background:#18133b;border:1.5px solid #8b5cf6;border-radius:12px;padding:15px;margin:10px 0;direction:rtl;text-align:right}.box-guard{background:#0f2922;border:1.5px solid #10b981;border-radius:12px;padding:12px;margin:8px 0;direction:rtl;text-align:right}.box-alert{background:#331118;border:1.5px solid #ef4444;border-radius:12px;padding:12px;margin:8px 0;direction:rtl;text-align:right}.stButton>button{width:100%;border-radius:10px;font-weight:bold;min-height:46px}div[data-testid='stChatMessage']{direction:rtl;text-align:right;background:#111827;border-radius:10px;padding:10px}</style>", unsafe_allow_html=True)
+# ==============================================================================
+# 1. إعدادات الصفحة والتصميم الصامت (Zero-Click Cockpit)
+# ==============================================================================
+st.set_page_config(
+    page_title="10D Autonomous Sniper Core V3.0",
+    page_icon="🎯",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
 
-api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
-twelve_key = st.secrets.get("TWELVE_DATA_API_KEY", os.environ.get("TWELVE_DATA_API_KEY", ""))
-if not api_key:
-    st.error("⚠️ مفتاح GEMINI_API_KEY غير موجود في Secrets.")
-    st.stop()
+st.markdown("""
+<style>
+    .stApp { background-color: #0b0f19; color: #e2e8f0; }
+    .metric-card {
+        background: #131b2e; border: 1px solid #1e293b;
+        border-radius: 12px; padding: 16px; text-align: center;
+    }
+    .status-ok { color: #10b981; font-weight: bold; }
+    .status-warn { color: #f59e0b; font-weight: bold; }
+    .status-err { color: #ef4444; font-weight: bold; }
+</style>
+""", unsafe_allow_html=True)
 
-@st.cache_resource
-def get_client():
-    return genai.Client(api_key=api_key, http_options={'api_version': 'v1beta'})
+# تهيئة حالة الجلسة (Session State)
+if "kill_switch" not in st.session_state:
+    st.session_state.kill_switch = False
+if "auto_trade" not in st.session_state:
+    st.session_state.auto_trade = True
+if "risk_mode" not in st.session_state:
+    st.session_state.risk_mode = "balanced"
+if "loss_streak" not in st.session_state:
+    st.session_state.loss_streak = 0
+if "cooldown_until" not in st.session_state:
+    st.session_state.cooldown_until = 0
+if "trade_logs" not in st.session_state:
+    st.session_state.trade_logs = []
 
-ASSETS = {
-    "الذهب الفوري (XAU/USD)": ("TWELVE", "XAU/USD", "GC=F", "OANDA:XAUUSD", "DX-Y.NYB", "XAUUSD spot gold price USD right now"),
-    "الذهب الآجل (Gold Futures)": ("TWELVE", "XAU/USD", "GC=F", "COMEX:GC1!", "DX-Y.NYB", "Gold futures GC price USD right now"),
-    "النفط الخام (WTI Oil)": ("TWELVE", "WTI/USD", "CL=F", "TVC:USOIL", "DX-Y.NYB", "WTI crude oil spot price USD right now"),
-    "اليورو / دولار (EUR/USD)": ("TWELVE", "EUR/USD", "6E=F", "FX:EURUSD", "DX-Y.NYB", "EURUSD live exchange rate right now"),
-    "الباوند / دولار (GBP/USD)": ("TWELVE", "GBP/USD", "6B=F", "FX:GBPUSD", "DX-Y.NYB", "GBPUSD live exchange rate right now"),
-    "الدولار / ين (USD/JPY)": ("TWELVE", "USD/JPY", "6J=F", "FX:USDJPY", "^TNX", "USDJPY live exchange rate right now"),
-    "بيتكوين (BTC/USD)": ("BINANCE", "BTCUSDT", "BTC-USD", "BINANCE:BTCUSDT", "NQ=F", "Bitcoin BTC live price USD right now"),
-    "إيثيريوم (ETH/USD)": ("BINANCE", "ETHUSDT", "ETH-USD", "BINANCE:ETHUSDT", "BTC-USD", "Ethereum ETH live price USD right now"),
-    "ناسداك (NASDAQ 100)": ("TWELVE", "QQQ", "NQ=F", "CAPITALCOM:US100", "^TNX", "NASDAQ 100 index live level right now"),
-    "إنفيديا (NVIDIA)": ("TWELVE", "NVDA", "NVDA", "NASDAQ:NVDA", "NQ=F", "NVIDIA NVDA live stock price right now")
-}
+# ==============================================================================
+# 2. جسر الاتصال المباشر بحساب Capital.com التجريبي (Demo Bridge)
+# ==============================================================================
+CAPITAL_DEMO_URL = "https://demo-api-capital.backend-capital.com/api/v1"
 
-@st.cache_data(ttl=12)
-def get_true_live_price(provider: str, live_sym: str) -> tuple:
-    try:
-        if provider == "BINANCE":
-            p = float(requests.get(f"https://api.binance.com/api/v3/ticker/price?symbol={live_sym}", timeout=2).json().get("price", 0))
-            if p > 0: return p, "Binance Live ⚡"
-        elif provider == "TWELVE" and twelve_key:
-            p = float(requests.get(f"https://api.twelvedata.com/price?symbol={live_sym}&apikey={twelve_key}", timeout=2).json().get("price", 0))
-            if p > 0: return p, "TwelveData Spot ⚡"
-    except Exception: pass
-    return 0.0, "Fallback"
+class CapitalDemoClient:
+    def __init__(self):
+        self.api_key = st.secrets.get("CAPITAL_API_KEY", "").strip()
+        self.identifier = st.secrets.get("CAPITAL_IDENTIFIER", "").strip()
+        self.password = st.secrets.get("CAPITAL_PASSWORD", "").strip()
+        self.cst = None
+        self.security_token = None
+        self.connected = False
+        self.error_msg = ""
 
-class SelfLearningEngine:
-    def __init__(self, db_path="quant_memory_v2.db"):
-        self.db_path = db_path
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS shadow_trades (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, asset TEXT, regime TEXT, strategy TEXT, direction TEXT, entry REAL, tp REAL, sl REAL, status TEXT DEFAULT 'OPEN', pnl_r REAL DEFAULT 0.0)")
-            conn.execute("CREATE TABLE IF NOT EXISTS strategy_weights (strategy TEXT PRIMARY KEY, alpha REAL DEFAULT 2.0, beta REAL DEFAULT 2.0)")
-            for s in ["MeanReversion", "TrendMomentum", "LiquidityTrap"]:
-                conn.execute("INSERT OR IGNORE INTO strategy_weights (strategy, alpha, beta) VALUES (?, 2.0, 2.0)", (s,))
-
-    def log_shadow_signal(self, asset, regime, strategy, direction, entry, tp, sl):
-        if "عرضي" in direction or "انتظار" in direction or entry <= 0: return
-        now_ts = int(time.time())
-        with sqlite3.connect(self.db_path) as conn:
-            row = conn.execute("SELECT ts FROM shadow_trades WHERE asset=? ORDER BY id DESC LIMIT 1", (asset,)).fetchone()
-            if row and (now_ts - row[0]) < 720: return
-            conn.execute("INSERT INTO shadow_trades (ts, asset, regime, strategy, direction, entry, tp, sl) VALUES (?,?,?,?,?,?,?,?)", (now_ts, asset, regime, strategy, direction, entry, tp, sl))
-
-    def evaluate_and_learn(self, current_prices: dict):
-        now_ts = int(time.time())
-        with sqlite3.connect(self.db_path) as conn:
-            for tid, ts, asset, strat, d_str, entry, tp, sl in conn.execute("SELECT id, ts, asset, strategy, direction, entry, tp, sl FROM shadow_trades WHERE status='OPEN'").fetchall():
-                curr_p = current_prices.get(asset, 0.0)
-                if curr_p <= 0: continue
-                is_buy = "شراء" in d_str or "صاعد" in d_str
-                outcome, pnl_r = None, 0.0
-                if is_buy:
-                    if curr_p >= tp: outcome, pnl_r = "WIN", 1.5
-                    elif curr_p <= sl: outcome, pnl_r = "LOSS", -1.0
-                else:
-                    if curr_p <= tp: outcome, pnl_r = "WIN", 1.5
-                    elif curr_p >= sl: outcome, pnl_r = "LOSS", -1.0
-                if not outcome and (now_ts - ts) >= 1200:
-                    pnl_r = round(((curr_p - entry) if is_buy else (entry - curr_p)) / (abs(entry - sl) or 1e-6), 2)
-                    outcome = "WIN" if pnl_r > 0 else "LOSS"
-                if outcome:
-                    conn.execute("UPDATE shadow_trades SET status=?, pnl_r=? WHERE id=?", (outcome, pnl_r, tid))
-                    col = "alpha" if outcome == "WIN" else "beta"
-                    conn.execute(f"UPDATE strategy_weights SET {col} = {col} + 1.0 WHERE strategy=?", (strat,))
-
-    def get_weights(self):
-        with sqlite3.connect(self.db_path) as conn:
-            return {r[0]: round(r[1] / (r[1] + r[2]), 3) for r in conn.execute("SELECT strategy, alpha, beta FROM strategy_weights").fetchall()}
-
-    def get_stats(self):
-        with sqlite3.connect(self.db_path) as conn:
-            closed = conn.execute("SELECT status, pnl_r FROM shadow_trades WHERE status IN ('WIN', 'LOSS')").fetchall()
-            open_cnt = conn.execute("SELECT COUNT(*) FROM shadow_trades WHERE status='OPEN'").fetchone()[0]
-            if not closed: return {"total": 0, "open": open_cnt, "win_rate": 0.0, "profit_factor": 0.0, "net_r": 0.0}
-            wins = [x[1] for x in closed if x[0] == "WIN"]
-            losses = [abs(x[1]) for x in closed if x[0] == "LOSS"]
-            return {"total": len(closed), "open": open_cnt, "win_rate": (len(wins)/len(closed))*100, "profit_factor": (sum(wins)/sum(losses)) if sum(losses)>0 else float(len(wins)), "net_r": sum([x[1] for x in closed])}
-
-class RiskFirewall:
-    def __init__(self, balance: float, risk_pct: float, max_daily_loss_pct: float):
-        self.balance, self.risk_pct, self.max_daily_loss_pct = balance, risk_pct, max_daily_loss_pct
-
-    def check_status(self, net_r_today: float, kill_switch: bool):
-        if kill_switch: return False, "🛑 تم تفعيل زر الإيقاف الطارئ (KILL SWITCH) يدوياً."
-        dd = abs(min(0.0, net_r_today)) * self.risk_pct
-        if dd >= self.max_daily_loss_pct: return False, f"🛡️ قفل الحماية اليومي مُفعّل: وصل التراجع إلى {dd:.1f}%."
-        return True, "🟢 جدار الحماية نشط ومُؤمّن (ARMED)"
-
-    def calculate_kelly_size(self, win_prob: float, rr_ratio: float = 1.5):
-        p = max(0.01, min(0.99, win_prob / 100.0))
-        fk = max(0.25, min(1.5, (p - ((1.0 - p) / rr_ratio)) * 2.5))
-        return round(self.balance * (self.risk_pct / 100.0) * fk, 2), round(fk, 2)
-
-    @staticmethod
-    def sign_order(payload: str) -> str:
-        return hmac.new(b"QUANT_7D_VAULT_KEY", payload.encode(), hashlib.sha256).hexdigest()[:16]
-
-def compute_hurst(ts: np.ndarray) -> float:
-    try:
-        if len(ts) < 30: return 0.5
-        lags = range(2, 15)
-        tau = [max(1e-9, np.std(np.subtract(ts[l:], ts[:-l]))) for l in lags]
-        return float(np.clip(np.polyfit(np.log(lags), np.log(tau), 1)[0], 0.1, 0.9))
-    except Exception: return 0.5
-
-@st.cache_data(ttl=15)
-def run_7d_quant_core(provider, live_sym, hist_tk, macro_tk, weights_tuple):
-    weights = dict(weights_tuple)
-    df = None
-    for per, itv in [("2d", "5m"), ("5d", "15m")]:
+    def authenticate(self):
+        if not (self.api_key and self.identifier and self.password):
+            self.error_msg = "بيانات Capital.com غير مكتملة في Secrets"
+            return False
+        headers = {
+            "X-CAP-API-KEY": self.api_key,
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "identifier": self.identifier,
+            "password": self.password,
+            "encryptedPassword": False
+        }
         try:
-            tmp = yf.Ticker(hist_tk).history(period=per, interval=itv)
-            if tmp is not None and len(tmp) >= 35: df = tmp; break
-        except Exception: pass
-    if df is None or len(df) < 30: return None
+            res = requests.post(f"{CAPITAL_DEMO_URL}/session", headers=headers, json=payload, timeout=10)
+            if res.status_code == 200:
+                self.cst = res.headers.get("CST")
+                self.security_token = res.headers.get("X-SECURITY-TOKEN")
+                self.connected = True
+                return True
+            else:
+                self.error_msg = f"فشل تسجيل الدخول ({res.status_code}): تأكد من صحة المفتاح أو كلمة المرور المخصصة."
+                return False
+        except Exception as e:
+            self.error_msg = f"خطأ اتصال بالشبكة: {str(e)}"
+            return False
 
-    c = df['Close'].dropna().astype(float)
-    o = df['Open'].reindex(c.index).fillna(c).astype(float)
-    h = df['High'].reindex(c.index).fillna(c).astype(float)
-    l = df['Low'].reindex(c.index).fillna(c).astype(float)
+    def _headers(self):
+        return {
+            "X-CAP-API-KEY": self.api_key,
+            "CST": self.cst,
+            "X-SECURITY-TOKEN": self.security_token,
+            "Content-Type": "application/json"
+        }
 
-    chart_p = float(c.iloc[-1])
-    live_p, feed_src = get_true_live_price(provider, live_sym)
-    if live_p > 0:
-        p = live_p; off = p - chart_p
-        c, o, h, l = c + off, o + off, h + off, l + off
-    else: p = chart_p
+    def get_account_info(self):
+        if not self.connected:
+            return None
+        try:
+            res = requests.get(f"{CAPITAL_DEMO_URL}/accounts", headers=self._headers(), timeout=10)
+            if res.status_code == 200:
+                accounts = res.json().get("accounts", [])
+                if accounts:
+                    return accounts[0].get("balance", {})
+        except Exception:
+            pass
+        return None
 
-    hurst = compute_hurst(c.tail(60).values)
-    regime = "ارتداد سعري (Mean-Reversion)" if hurst < 0.46 else ("زخم اتجاهي (Trending)" if hurst > 0.54 else "انتقالي متوازن")
-    sma, std = c.rolling(20).mean().iloc[-1], c.rolling(20).std().iloc[-1]
-    z = float((p - sma) / std) if (pd.notna(std) and std > 0) else 0.0
-    d = c.diff()
-    lm = (-d.clip(upper=0)).rolling(7).mean()
-    rs = d.clip(lower=0).rolling(7).mean() / np.where(lm == 0, 1e-9, lm)
-    rsi = float((100 - (100 / (1 + rs))).iloc[-1]) if pd.notna((100 - (100 / (1 + rs))).iloc[-1]) else 50.0
+    def get_open_positions(self):
+        if not self.connected:
+            return []
+        try:
+            res = requests.get(f"{CAPITAL_DEMO_URL}/positions", headers=self._headers(), timeout=10)
+            if res.status_code == 200:
+                return res.json().get("positions", [])
+        except Exception:
+            pass
+        return []
 
-    lb = abs(c.iloc[-1] - o.iloc[-1]) + 1e-9
-    uw, lw = h.iloc[-1] - max(c.iloc[-1], o.iloc[-1]), min(c.iloc[-1], o.iloc[-1]) - l.iloc[-1]
-    trap_sig, trap_lbl = (1, "فخ كسر سفلي (امتصاص سيولة شراء 🟢)") if (lw > lb * 2.2 and z < -0.6) else ((-1, "فخ اختراق علوي (تصريف سيولة بيع 🔴)") if (uw > lb * 2.2 and z > 0.6) else (0, "لا يوجد فخ سيولة"))
+    def get_prices(self, epic, resolution="MINUTE_5", max_bars=120):
+        if not self.connected:
+            return pd.DataFrame()
+        try:
+            url = f"{CAPITAL_DEMO_URL}/prices/{epic}?resolution={resolution}&max={max_bars}"
+            res = requests.get(url, headers=self._headers(), timeout=10)
+            if res.status_code == 200:
+                prices = res.json().get("prices", [])
+                rows = []
+                for p in prices:
+                    rows.append({
+                        "time": p["snapshotTime"],
+                        "open": (p["openPrice"]["bid"] + p["openPrice"]["ask"]) / 2,
+                        "high": (p["highPrice"]["bid"] + p["highPrice"]["ask"]) / 2,
+                        "low": (p["lowPrice"]["bid"] + p["lowPrice"]["ask"]) / 2,
+                        "close": (p["closePrice"]["bid"] + p["closePrice"]["ask"]) / 2,
+                        "spread": p["closePrice"]["ask"] - p["closePrice"]["bid"],
+                        "volume": p.get("lastTradedVolume", 100)
+                    })
+                return pd.DataFrame(rows)
+        except Exception:
+            pass
+        return pd.DataFrame()
 
-    macro_bias = 0.0
-    try:
-        m_df = yf.Ticker(macro_tk).history(period="1d", interval="5m")
-        if m_df is not None and len(m_df) >= 4:
-            m_ret = (float(m_df['Close'].iloc[-1]) - float(m_df['Close'].iloc[-3])) / float(m_df['Close'].iloc[-3])
-            inv = -1.0 if ("DX-Y" in macro_tk or "TNX" in macro_tk) and ("JPY" not in live_sym) else 1.0
-            macro_bias = np.clip(m_ret * 150.0 * inv, -0.5, 0.5)
-    except Exception: pass
+    def execute_order(self, epic, direction, size, stop_distance, profit_distance):
+        if not self.connected:
+            return False, "غير متصل بالحساب"
+        payload = {
+            "epic": epic,
+            "direction": direction,
+            "size": round(size, 2),
+            "guaranteedStop": False,
+            "stopDistance": round(stop_distance, 2),
+            "profitDistance": round(profit_distance, 2)
+        }
+        try:
+            res = requests.post(f"{CAPITAL_DEMO_URL}/positions", headers=self._headers(), json=payload, timeout=10)
+            if res.status_code == 200:
+                return True, res.json().get("dealReference", "EXECUTED")
+            else:
+                return False, f"رفض الأمر ({res.status_code}): {res.text}"
+        except Exception as e:
+            return False, str(e)
 
-    ret = np.log(c / c.shift(1)).dropna().tail(50)
-    vol = float(ret.std()) if len(ret) > 3 and pd.notna(ret.std()) else 0.001
-    drift = float(ret.mean()) if len(ret) > 3 and pd.notna(ret.mean()) else 0.0
+# ==============================================================================
+# 3. محرك التحليل الكمي ذو الأبعاد العشرة (10D Sniper Engine + Kalman Filter)
+# ==============================================================================
+def kalman_denoise(series, process_var=1e-4, meas_var=1e-2):
+    n = len(series)
+    xhat = np.zeros(n)
+    P = np.zeros(n)
+    xhat[0] = series.iloc[0]
+    P[0] = 1.0
+    for k in range(1, n):
+        xhatminus = xhat[k - 1]
+        Pminus = P[k - 1] + process_var
+        K = Pminus / (Pminus + meas_var)
+        xhat[k] = xhatminus + K * (series.iloc[k] - xhatminus)
+        P[k] = (1 - K) * Pminus
+    return pd.Series(xhat, index=series.index)
 
-    w_mr, w_tr, w_lq = weights.get("MeanReversion", 0.5), weights.get("TrendMomentum", 0.5), weights.get("LiquidityTrap", 0.5)
-    adj_drift = (w_tr * drift * 0.6) - (w_mr * 0.35 * z * vol) + (w_lq * trap_sig * vol * 0.8) + (macro_bias * vol * 0.5)
-    np.random.seed(42)
-    end_p = (p * np.exp(np.cumsum(np.random.normal(adj_drift, vol, (800, 3)), axis=1)))[:, -1]
-    up = float(np.mean(end_p > p) * 100)
+def is_rollover_guard_active():
+    now_utc = datetime.now(timezone.utc)
+    if (now_utc.hour == 21 and now_utc.minute >= 45) or (now_utc.hour == 22 and now_utc.minute <= 30):
+        return True
+    return False
 
-    if trap_sig == 1 and w_lq >= 0.45: sig, st_u, prob, tgt = "شراء عكس الفخ 🟢", "LiquidityTrap", min(84.0, max(62.0, up + 8)), float(np.percentile(end_p, 78))
-    elif trap_sig == -1 and w_lq >= 0.45: sig, st_u, prob, tgt = "بيع عكس الفخ 🔴", "LiquidityTrap", min(84.0, max(62.0, (100 - up) + 8)), float(np.percentile(end_p, 22))
-    elif hurst < 0.46 and (z <= -1.1 or rsi <= 32): sig, st_u, prob, tgt = "شراء ارتدادي 🟢", "MeanReversion", min(82.0, max(60.0, up + abs(z) * 4)), float(np.percentile(end_p, 75))
-    elif hurst < 0.46 and (z >= 1.1 or rsi >= 68): sig, st_u, prob, tgt = "بيع ارتدادي 🔴", "MeanReversion", min(82.0, max(60.0, (100 - up) + abs(z) * 4)), float(np.percentile(end_p, 25))
-    elif hurst > 0.54 and up >= 58: sig, st_u, prob, tgt = "شراء مع التريند 🟢", "TrendMomentum", min(80.0, up), float(np.percentile(end_p, 72))
-    elif hurst > 0.54 and (100 - up) >= 58: sig, st_u, prob, tgt = "بيع مع التريند 🔴", "TrendMomentum", min(80.0, 100 - up), float(np.percentile(end_p, 28))
-    elif up >= 56: sig, st_u, prob, tgt = "ميل صاعد 🟢", "MeanReversion", up, float(np.percentile(end_p, 68))
-    elif (100 - up) >= 56: sig, st_u, prob, tgt = "ميل هابط 🔴", "MeanReversion", 100 - up, float(np.percentile(end_p, 32))
-    else: sig, st_u, prob, tgt = "تذبذب عرضي 🟡", "MeanReversion", max(up, 100 - up), float(np.percentile(end_p, 65))
+def evaluate_10d_signal(df):
+    if df.empty or len(df) < 60:
+        return {"confidence": 0, "direction": "NEUTRAL", "atr": 0, "reason": "بيانات غير كافية"}
 
-    dm = tgt - p
-    return {"chart": pd.DataFrame({"السعر": c, "EMA20": c.ewm(span=20, adjust=False).mean()}).tail(60), "p": p, "feed": feed_src, "z": z, "rsi": rsi, "hurst": hurst, "regime": regime, "trap": trap_lbl, "macro_bias": macro_bias, "sig": sig, "strat": st_u, "prob": prob, "delta": dm, "pct": abs(dm / p) * 100}
+    df = df.copy()
+    df["clean_close"] = kalman_denoise(df["close"])
 
-def ask_ai(prompt_txt, use_search=True):
-    client = get_client()
-    tool = [types.Tool(google_search=types.GoogleSearch())] if use_search else None
-    err = ""
-    for m in ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]:
-        for t in ([tool, None] if tool else [None]):
-            try:
-                r = client.models.generate_content(model=m, contents=prompt_txt, config=types.GenerateContentConfig(tools=t)) if t else client.models.generate_content(model=m, contents=prompt_txt)
-                if r and r.text: return r.text, ""
-            except Exception as e: err = str(e)
-    return "", err
+    ema9 = df["clean_close"].ewm(span=9).mean()
+    ema21 = df["clean_close"].ewm(span=21).mean()
+    ema50 = df["clean_close"].ewm(span=50).mean()
 
-learner = SelfLearningEngine()
-if "broker_offsets" not in st.session_state: st.session_state["broker_offsets"] = {}
+    delta = df["clean_close"].diff()
+    gain = delta.clip(lower=0).rolling(14).mean()
+    loss = (-delta.clip(upper=0)).rolling(14).mean()
+    rs = gain / (loss + 1e-9)
+    rsi = 100 - (100 / (1 + rs))
 
-st.title("⚡ منصة 7D Autonomous Quant Core V2.0")
-with st.expander("🛡️ إعدادات جدار الحماية وإدارة رأس المال (Risk Firewall & Kelly)", expanded=False):
-    f1, f2, f3, f4 = st.columns(4)
-    cap_bal = f1.number_input("رأس مال المحفظة ($):", min_value=50.0, value=1000.0, step=50.0)
-    risk_pct = f2.number_input("المخاطرة لكل صفقة (%):", min_value=0.2, max_value=5.0, value=1.0, step=0.2)
-    max_dd = f3.number_input("قفل الخسارة اليومي (%):", min_value=1.0, max_value=15.0, value=3.0, step=0.5)
-    kill_sw = f4.checkbox("🛑 إيقاف طارئ (KILL SWITCH)", value=False)
+    tr = np.maximum(df["high"] - df["low"],
+                    np.maximum(abs(df["high"] - df["close"].shift(1)),
+                               abs(df["low"] - df["close"].shift(1))))
+    atr = tr.rolling(14).mean().iloc[-1]
 
-firewall = RiskFirewall(cap_bal, risk_pct, max_dd)
-w_now = learner.get_weights()
-w_tup = tuple(sorted(w_now.items()))
+    rvol = df["volume"].iloc[-1] / (df["volume"].rolling(20).mean().iloc[-1] + 1e-9)
+    vwap = (df["close"] * df["volume"]).cumsum() / (df["volume"].cumsum() + 1e-9)
 
-if st.button("📡 رادار الفرص السباعي (مسح لحظي بالأسعار الحية لكل الأسواق)"):
-    with st.spinner("⚡ مسح 7D وسحب الأسعار الحية..."):
-        offs = dict(st.session_state.get("broker_offsets", {}))
-        def scan_one(item):
-            k, v = item
-            q = run_7d_quant_core(v[0], v[1], v[2], v[4], w_tup)
-            if not q: return None
-            ap = q['p'] + offs.get(k, 0.0)
-            return {"name": k, "q": q, "adj_p": ap, "tgt": ap + q['delta'], "sl": ap - (q['delta'] * 0.65), "sym": v[1]}
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            results = [r for r in ex.map(scan_one, ASSETS.items()) if r]
-        learner.evaluate_and_learn({r["name"]: r["adj_p"] for r in results})
-        rows = []
-        for r in results:
-            q = r["q"]
-            if q["prob"] >= 62.0: learner.log_shadow_signal(r["name"], q["regime"], q["strat"], q["sig"], r["adj_p"], r["tgt"], r["sl"])
-            lev = 20 if ("BTC" in r["sym"] or "ETH" in r["sym"] or "NVDA" in r["sym"]) else 100
-            rows.append({"الأصل": r["name"], "السعر الحي": f"{r['adj_p']:,.4f}", "المصدر": q["feed"], "التوصية": q["sig"], "الثقة": f"{q['prob']:.1f}%", "الهدف": f"{r['tgt']:,.4f}", "الربح المتوقع": f"+{q['pct']*lev:.1f}%", "s": q["prob"] if "عرضي" not in q["sig"] else q["prob"] - 25})
-        if rows: st.dataframe(pd.DataFrame(rows).sort_values("s", ascending=False).drop(columns=["s"]), use_container_width=True, hide_index=True)
+    current_spread = df["spread"].iloc[-1]
+    spread_ratio = current_spread / (atr + 1e-9)
 
-stats = learner.get_stats()
-fw_ok, fw_msg = firewall.check_status(stats["net_r"], kill_sw)
-st.markdown(f'<div class="{"box-guard" if fw_ok else "box-alert"}"><b>{fw_msg}</b> | 🧠 <b>ذاكرة التعلم الذاتي:</b> {stats["total"]} صفقة مُقيّمة ({stats["open"]} قيد المراقبة) | <b>نسبة النجاح:</b> {stats["win_rate"]:.1f}% | <b>معامل الربح:</b> {stats["profit_factor"]:.2f} | <b>أوزان الخوارزمية:</b> MR:{w_now["MeanReversion"]} / TR:{w_now["TrendMomentum"]} / LQ:{w_now["LiquidityTrap"]}</div>', unsafe_allow_html=True)
+    score_buy = 50.0
+    score_sell = 50.0
 
-c1, c2, c3 = st.columns([2, 1, 1])
-with c1: sel = st.selectbox("🎯 اختر الأصل:", list(ASSETS.keys())); prov, l_sym, h_tk, tv_sym, m_tk, sq = ASSETS[sel]
-with c2: auto_ref = st.checkbox("🔴 بث لحظي مستمر", value=False)
-with c3: st.link_button("📈 شارت TradingView", f"https://www.tradingview.com/chart/?symbol={tv_sym}")
+    if ema9.iloc[-1] > ema21.iloc[-1] > ema50.iloc[-1]:
+        score_buy += 18
+    elif ema9.iloc[-1] < ema21.iloc[-1] < ema50.iloc[-1]:
+        score_sell += 18
 
-m1, m2 = st.columns(2)
-with m1: my_p = st.number_input("🎯 سعر منصتك للمعايرة (اختياري):", min_value=0.0, value=0.0, format="%.4f")
-with m2: t_stat = st.selectbox("🛡️ حالة صفقتك:", ["لا توجد صفقة", "شراء مفتوحة BUY 🟢", "بيع مفتوحة SELL 🔴"])
+    curr_rsi = rsi.iloc[-1]
+    if 52 <= curr_rsi <= 68:
+        score_buy += 10
+    elif 32 <= curr_rsi <= 48:
+        score_sell += 10
+    elif curr_rsi > 75:
+        score_buy -= 15
+    elif curr_rsi < 25:
+        score_sell -= 15
 
-qd = run_7d_quant_core(prov, l_sym, h_tk, m_tk, w_tup)
-if qd:
-    if my_p > 0: st.session_state["broker_offsets"][sel] = my_p - qd["p"]
-    s_off = st.session_state.get("broker_offsets", {}).get(sel, 0.0)
-    act_p = qd["p"] + s_off
-    learner.evaluate_and_learn({sel: act_p})
-    cal_tgt, cal_sl = act_p + qd["delta"], act_p - (qd["delta"] * 0.65)
-    if fw_ok and qd["prob"] >= 62.0: learner.log_shadow_signal(sel, qd["regime"], qd["strat"], qd["sig"], act_p, cal_tgt, cal_sl)
-    r_usd, k_mult = firewall.calculate_kelly_size(qd["prob"])
-    s_hash = firewall.sign_order(f"{sel}:{qd['sig']}:{act_p:.4f}:{cal_tgt:.4f}")
-    lv = 20 if ("BTC" in l_sym or "ETH" in l_sym or "NVDA" in l_sym) else 100
-    ob = f" (معاير {s_off:+.2f} ✅)" if abs(s_off) > 0 else ""
-    st.markdown(f'<div class="box-purple"><h4>🧬 التحليل السباعي الحي — {sel} | [{qd["feed"]}]{ob}</h4><b>السعر اللحظي:</b> {act_p:,.4f} | <b>الإشارة:</b> {qd["sig"]} | <b>نسبة النجاح:</b> {qd["prob"]:.1f}% | <b>التوقيع:</b> <code>{s_hash}</code><br><b>الهدف (TP):</b> {cal_tgt:,.4f} | <b>وقف الخسارة (SL):</b> {cal_sl:,.4f} | <b>حجم المخاطرة (Kelly {k_mult}x):</b> ${r_usd} | <b>الربح التقديري:</b> +{qd["pct"]*lv:.1f}%<br><b>فيزياء السوق (Hurst {qd["hurst"]:.2f}):</b> {qd["regime"]} | <b>كاشف الفخاخ:</b> {qd["trap"]} | <b>نبض الدولار/السندات:</b> {qd["macro_bias"]:+.2f}</div>', unsafe_allow_html=True)
-else: act_p, cal_tgt, cal_sl = my_p, 0.0, 0.0
-
-if "rep" not in st.session_state: st.session_state["rep"] = ""
-if st.button("🚀 تشغيل الفيتو الاقتصادي (Gemini Macro Veto) + خطة التنفيذ", type="primary"):
-    if not fw_ok: st.error(fw_msg)
+    if df["close"].iloc[-1] > vwap.iloc[-1]:
+        score_buy += 7
     else:
-        with st.spinner("⚡ جاري فحص المفكرة الاقتصادية والأخبار العاجلة..."):
-            now_sa = f"{datetime.now(timezone.utc).strftime('%Y-%m-%d')} | {(datetime.now(timezone.utc).hour + 3) % 24:02d}:{datetime.now(timezone.utc).minute:02d} مكة"
-            ctx = f"السعر={act_p:.4f}، الإشارة={qd['sig']}، الفيزياء={qd['regime']}، الفخ={qd['trap']}، الهدف={cal_tgt:.4f}، وقف الخسارة={cal_sl:.4f}، الثقة={qd['prob']:.1f}%" if qd else f"السعر={act_p:.4f}"
-            g_txt = f"صفقة المستخدم: {t_stat} بسعر {my_p}. ابدأ بقرار الحارس." if t_stat != "لا توجد صفقة" else ""
-            txt, er = ask_ai(f"أنت طبقة الفيتو الاقتصادي لنظام تداول كمي 7D. الوقت: {now_sa}. الأصل: {sel}. ابحث في جوجل عن: {sq} والمفكرة الاقتصادية القادمة. {g_txt} البيانات الكمية: {ctx}. أجب بنقاط حاسمة بالعربية: 1. حالة الفيتو (مسموح بالتنفيذ ✅ أو ممنوع لوجود خبر عنيف ⛔) 2. أهم خبر مؤثر 3. أرقام التنفيذ المعتمدة: الدخول ({act_p:.4f})، الهدف ({cal_tgt:.4f})، وقف الخسارة ({cal_sl:.4f}).", True)
-            if txt: st.session_state["rep"] = txt
-            else: st.error(f"⚠️ خطأ: {er}")
+        score_sell += 7
 
-if st.session_state["rep"]: st.markdown(f'<div class="box-blue">{st.session_state["rep"]}</div>', unsafe_allow_html=True)
+    if rvol > 1.15:
+        score_buy += 6
+        score_sell += 6
+
+    if spread_ratio > 0.25:
+        score_buy -= 20
+        score_sell -= 20
+
+    if score_buy >= score_sell:
+        conf = min(round(score_buy, 1), 98.0)
+        direction = "BUY"
+    else:
+        conf = min(round(score_sell, 1), 98.0)
+        direction = "SELL"
+
+    return {
+        "confidence": conf,
+        "direction": direction,
+        "atr": atr,
+        "price": df["close"].iloc[-1],
+        "rsi": round(curr_rsi, 1),
+        "rvol": round(rvol, 2)
+    }
+
+# ==============================================================================
+# 4. الاتصال وتحديث البيانات الحية
+# ==============================================================================
+client = CapitalDemoClient()
+is_connected = client.authenticate()
+
+top_c1, top_c2, top_c3 = st.columns([2, 1, 1])
+with top_c1:
+    st.markdown("### 🎯 10D Autonomous Sniper Core V3.0")
+    if is_connected:
+        st.markdown("<span class='status-ok'>● متصل بحساب Capital.com التجريبي (Live Demo Bridge)</span>", unsafe_allow_html=True)
+    else:
+        st.markdown(f"<span class='status-err'>● غير متصل: {client.error_msg}</span>", unsafe_allow_html=True)
+
+with top_c2:
+    mode_choice = st.selectbox(
+        "وضع المخاطرة",
+        ["متوازن (1.5% مخاطرة)", "هجومي مركب (3% مخاطرة)"],
+        index=0 if st.session_state.risk_mode == "balanced" else 1,
+        label_visibility="collapsed"
+    )
+    st.session_state.risk_mode = "balanced" if "متوازن" in mode_choice else "aggressive"
+
+with top_c3:
+    if not st.session_state.kill_switch:
+        if st.button("🛑 KILL SWITCH (طوارئ)", type="primary", use_container_width=True):
+            st.session_state.kill_switch = True
+            st.session_state.auto_trade = False
+            st.rerun()
+    else:
+        if st.button("🟢 إعادة تشغيل المحرك", use_container_width=True):
+            st.session_state.kill_switch = False
+            st.session_state.auto_trade = True
+            st.rerun()
 
 st.divider()
-st.subheader(f"🤖 مستشارك الكمي السباعي {f'({act_p:,.4f})' if act_p > 0 else ''}")
-if "msgs" not in st.session_state: st.session_state["msgs"] = [{"role": "assistant", "content": "أهلاً يا أحمد! تم ربط الأسعار اللحظية المؤسسية (TwelveData & Binance) بالمحرك السباعي. اسألني عن أي صفقة الآن."}]
 
-b1, b2, b3 = st.columns(3)
-qq = f"بناءً على المحرك السباعي والأسعار اللحظية، إيه أقوى صفقة سريعة في {sel} دلوقتي؟" if b1.button("💡 أقوى صفقة 7D الآن") else (f"قيّم وضعي: {t_stat} بسعر {my_p} على {sel} وفقاً لمعطيات المحرك السباعي." if b2.button("🛡️ قيّم صفقتي") else None)
-if b3.button("🗑️ مسح الشات"):
-    st.session_state["msgs"] = [{"role": "assistant", "content": "تم مسح المحادثة. المحرك السباعي جاهز!"}]
+tab_live, tab_lab = st.tabs(["📡 غرفة المراقبة الصامتة (Live Cockpit)", "🧪 مختبر الاختبار التاريخي (Walk-Forward Lab)"])
+
+with tab_live:
+    if st.session_state.kill_switch:
+        st.error("🚨 تم تفعيل مفتاح الطوارئ (KILL SWITCH) — تم إيقاف جميع عمليات المسح وفتح الصفقات الآلية.")
+
+    balance_info = client.get_account_info() if is_connected else None
+    open_positions = client.get_open_positions() if is_connected else []
+
+    bal = balance_info.get("balance", 1000.0) if balance_info else 1000.0
+    avail = balance_info.get("available", 1000.0) if balance_info else 1000.0
+    pnl = balance_info.get("profitLoss", 0.0) if balance_info else 0.0
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("💰 رصيد المحفظة (Demo)", f"${bal:,.2f}")
+    m2.metric("💵 الرصيد المتاح", f"${avail:,.2f}")
+    m3.metric("📈 الربح / الخسارة المفتوحة", f"${pnl:,.2f}", delta=f"{pnl:+.2f}$")
+    m4.metric("📂 الصفقات المفتوحة حالياً", f"{len(open_positions)} صفقات")
+
+    WATCHLIST = {
+        "GOLD": "الذهب (XAU/USD)",
+        "OIL_CRUDE": "النفط الخام (WTI)",
+        "EURUSD": "اليورو / دولار",
+        "BTCUSD": "البيتكوين (BTC)",
+        "US100": "مؤشر ناسداك 100"
+    }
+
+    scan_results = []
+    open_epics = [p.get("market", {}).get("epic") for p in open_positions]
+    rollover_blocked = is_rollover_guard_active()
+    cooldown_active = time.time() < st.session_state.cooldown_until
+
+    if is_connected:
+        for epic, label in WATCHLIST.items():
+            df_prices = client.get_prices(epic, resolution="MINUTE_5", max_bars=100)
+            sig = evaluate_10d_signal(df_prices)
+            status_text = "مراقبة"
+
+            if (not st.session_state.kill_switch and st.session_state.auto_trade
+                    and not rollover_blocked and not cooldown_active
+                    and sig["confidence"] >= 85.0 and epic not in open_epics
+                    and len(open_positions) < 3):
+
+                risk_pct = 0.015 if st.session_state.risk_mode == "balanced" else 0.03
+                risk_usd = bal * risk_pct
+                stop_dist = max(sig["atr"] * 1.5, sig["price"] * 0.002)
+                profit_dist = stop_dist * 2.2
+                pos_size = max(round(risk_usd / (stop_dist + 1e-9), 2), 0.1)
+
+                ok, msg = client.execute_order(epic, sig["direction"], pos_size, stop_dist, profit_dist)
+                if ok:
+                    status_text = f"✅ تم التنفيذ ({sig['direction']})"
+                    st.session_state.trade_logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] فتح {sig['direction']} على {label} بثقة {sig['confidence']}%")
+                else:
+                    status_text = f"⚠️ تعذر التنفيذ: {msg}"
+            elif sig["confidence"] >= 85.0 and epic in open_epics:
+                status_text = "🟢 صفقة نشطة بالفعل"
+            elif rollover_blocked:
+                status_text = "🛡️ محظور (حارس السبريد الليلي)"
+
+            scan_results.append({
+                "الأصل": label,
+                "السعر الحالي": round(sig["price"], 4) if sig.get("price") else "-",
+                "الإشارة": sig["direction"],
+                "درجة الثقة (10D)": f"{sig['confidence']}%",
+                "السيولة RVOL": sig.get("rvol", "-"),
+                "حالة القناص": status_text
+            })
+
+    st.markdown("#### 📡 رادار الفرص الآلي (يمسح الأسواق تلقائياً كل 20 ثانية)")
+    if scan_results:
+        st.dataframe(pd.DataFrame(scan_results), use_container_width=True, hide_index=True)
+    else:
+        st.info("في انتظار اكتمال الاتصال بـ Capital.com لعرض بيانات الرادار الحية...")
+
+    if open_positions:
+        st.markdown("#### 📂 الصفقات المفتوحة في حسابك الآن")
+        pos_rows = []
+        for p in open_positions:
+            pos_data = p.get("position", {})
+            mkt_data = p.get("market", {})
+            pos_rows.append({
+                "الأصل": mkt_data.get("instrumentName", mkt_data.get("epic")),
+                "النوع": pos_data.get("direction"),
+                "الحجم": pos_data.get("size"),
+                "سعر الدخول": pos_data.get("level"),
+                "السعر الحالي": mkt_data.get("bid"),
+                "الربح/الخسارة ($)": pos_data.get("upl")
+            })
+        st.dataframe(pd.DataFrame(pos_rows), use_container_width=True, hide_index=True)
+
+    st.divider()
+    st.markdown("#### 🎙️ تحدث مع القناص الذكي (اسأله بصوتك عن المحفظة أو السوق)")
+    audio_val = st.audio_input("اضغط على المايكروفون وتكلم بالعربي أو المصري:")
+
+    if audio_val is not None:
+        gemini_key = st.secrets.get("GEMINI_API_KEY", "")
+        if gemini_key:
+            with st.spinner("جاري الاستماع وتحليل وضع المحفظة..."):
+                try:
+                    ai_client = genai.Client(api_key=gemini_key)
+                    context_summary = (
+                        f"أنت المساعد الذكي لنظام التداول 10D Autonomous Sniper. "
+                        f"الرصيد الحالي في حساب Capital.com التجريبي: {bal}$، "
+                        f"الربح/الخسارة المفتوحة: {pnl}$، "
+                        f"عدد الصفقات المفتوحة: {len(open_positions)}، "
+                        f"نتائج مسح الرادار الآن: {json.dumps(scan_results, ensure_ascii=False)}. "
+                        f"أجب على سؤال المستخدم الصوتي باللهجة المصرية الواضحة وبشكل عملي ومختصر."
+                    )
+                    response = ai_client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=[
+                            context_summary,
+                            types.Part.from_bytes(data=audio_val.read(), mime_type="audio/wav")
+                        ]
+                    )
+                    st.success(f"🤖 **رد القناص:** {response.text}")
+                except Exception as e:
+                    st.error(f"حدث خطأ في معالجة الصوت: {e}")
+        else:
+            st.warning("مفتاح GEMINI_API_KEY غير موجود في Secrets.")
+
+# ==============================================================================
+# 5. مختبر الاختبار التاريخي السريع (Walk-Forward Backtester)
+# ==============================================================================
+with tab_lab:
+    st.markdown("#### 🧪 مختبر محاكاة الـ 1000$ على البيانات التاريخية")
+    c_asset, c_risk, c_run = st.columns([2, 2, 1])
+    with c_asset:
+        test_epic = st.selectbox("اختر الأصل للاختبار", ["GOLD", "OIL_CRUDE", "EURUSD", "BTCUSD", "US100"])
+    with c_risk:
+        test_risk = st.selectbox("نسبة المخاطرة في الاختبار", ["1.5% (متوازن)", "3.0% (تضاعف هجومي)"])
+    with c_run:
+        st.write("")
+        run_bt = st.button("▶️ ابدأ المحاكاة", use_container_width=True)
+
+    if run_bt:
+        if not is_connected:
+            st.error("يجب الاتصال بحساب Capital.com أولاً لسحب البيانات التاريخية.")
+        else:
+            with st.spinner("جاري تشغيل آلة الزمن الكمية على آخر 500 شمعة..."):
+                hist_df = client.get_prices(test_epic, resolution="MINUTE_15", max_bars=500)
+                if len(hist_df) > 100:
+                    sim_bal = 1000.0
+                    equity_curve = [sim_bal]
+                    wins, losses = 0, 0
+                    r_pct = 0.015 if "1.5%" in test_risk else 0.03
+
+                    for i in range(60, len(hist_df) - 10, 5):
+                        window = hist_df.iloc[:i]
+                        s = evaluate_10d_signal(window)
+                        if s["confidence"] >= 85.0:
+                            entry = hist_df["close"].iloc[i]
+                            future_high = hist_df["high"].iloc[i+1:i+10].max()
+                            future_low = hist_df["low"].iloc[i+1:i+10].min()
+                            sl = s["atr"] * 1.5
+                            tp = sl * 2.2
+                            risk_amt = sim_bal * r_pct
+
+                            if s["direction"] == "BUY":
+                                if future_low <= entry - sl:
+                                    sim_bal -= risk_amt
+                                    losses += 1
+                                elif future_high >= entry + tp:
+                                    sim_bal += risk_amt * 2.2
+                                    wins += 1
+                            else:
+                                if future_high >= entry + sl:
+                                    sim_bal -= risk_amt
+                                    losses += 1
+                                elif future_low <= entry - tp:
+                                    sim_bal += risk_amt * 2.2
+                                    wins += 1
+                            equity_curve.append(sim_bal)
+
+                    total_trades = wins + losses
+                    win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
+                    b1, b2, b3 = st.columns(3)
+                    b1.metric("الرصيد النهائي (من 1000$)", f"${sim_bal:,.2f}", delta=f"{sim_bal - 1000:+.2f}$")
+                    b2.metric("عدد الصفقات المنفذة", f"{total_trades} صفقة")
+                    b3.metric("نسبة النجاح الفعلية", f"{win_rate:.1f}%")
+                    st.line_chart(equity_curve)
+                else:
+                    st.warning("البيانات التاريخية غير كافية حالياً لهذا الأصل.")
+
+# ==============================================================================
+# 6. التحديث التلقائي الصامت كل 20 ثانية
+# ==============================================================================
+if is_connected and not st.session_state.kill_switch:
+    time.sleep(20)
     st.rerun()
-
-for m in st.session_state["msgs"]:
-    with st.chat_message(m["role"]): st.markdown(m["content"])
-
-u_in = st.chat_input("اكتب سؤالك هنا...")
-f_msg = qq if qq else u_in
-if f_msg:
-    st.session_state["msgs"].append({"role": "user", "content": f_msg})
-    with st.chat_message("user"): st.markdown(f_msg)
-    with st.chat_message("assistant"):
-        with st.spinner("⚡ تحليل 7D..."):
-            m_ctx = f"الأصل: {sel} | السعر اللحظي: {act_p:.4f} | الإشارة: {qd['sig']} | Hurst: {qd['hurst']:.2f} ({qd['regime']}) | كاشف الفخاخ: {qd['trap']} | النجاح: {qd['prob']:.1f}% | الهدف: {cal_tgt:.4f} | وقف الخسارة: {cal_sl:.4f} | الصفقة: {t_stat}" if (act_p > 0 and qd) else f"الأصل: {sel}. ابحث في جوجل عن ({sq}) لمعرفة السعر اللحظي الآن."
-            hist = "\n".join([f"{x['role']}: {x['content']}" for x in st.session_state["msgs"][-4:]])
-            ans, er = ask_ai(f"أنت مستشار تداول كمي مصري ذكي تدير محرك 7D. التزم تماماً بالسعر اللحظي ({act_p:.4f}) وأرقام الهدف ووقف الخسارة المحسوبة. أجب باختصار واحترافية. بيانات الشاشة: {m_ctx}. الحوار:\n{hist}", True)
-            ans = ans if ans else f"⚠️ خطأ: {er}"
-            st.markdown(ans)
-            st.session_state["msgs"].append({"role": "assistant", "content": ans})
-
-if qd: st.line_chart(qd["chart"], height=250)
-if auto_ref: time.sleep(20); st.rerun()
