@@ -19,8 +19,21 @@
         "atr_volatility": 1.0
       },
       "opened_at": "2026-12-16T23:34:35.938549+00:00"
+    },
+    "US100": {
+      "direction": "BUY",
+      "confidence": 85.0,
+      "entry_price": 26308.4,
+      "active_factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 0.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      },
+      "opened_at": "2026-12-16T23:34:38.269082+00:00"
     }
   },
   "closed_trades": [],
-  "last_updated": "2026-12-16T23:34:35.938596+00:00"
+  "last_updated": "2026-12-16T23:34:38.269128+00:00"
 }
