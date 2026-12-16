@@ -5,13 +5,15 @@ import numpy as np
 import time
 import json
 import base64
+import io
 from datetime import datetime, timezone
 import google.generativeai as genai
+from gtts import gTTS
 
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.1 | Adaptive Exit Guard", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.2 | Voice & Adaptive Guard", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -93,7 +95,7 @@ def save_github_memory(memory_data, sha=None):
     ).decode("utf-8")
 
     body = {
-        "message": f"🧠 Sniper V4.1 Update ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.2 Update ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if sha:
@@ -164,7 +166,6 @@ def capital_request(method, endpoint, cst, token, params=None, json_data=None):
 
 
 def close_position_now(cst, token, deal_id):
-    """إغلاق صفقة مفتوحة فوراً لحماية رأس المال"""
     res = capital_request("DELETE", f"/positions/{deal_id}", cst, token)
     return res is not None
 
@@ -263,16 +264,11 @@ def analyze_asset(epic, cst, token, weights):
 # 7. حارس الخروج التكيفي (Adaptive Exit Guard)
 # ==========================================
 def run_adaptive_exit_guard(cst, token, open_positions, analyses_cache, exit_conf_threshold, memory_data):
-    """
-    يراقب الصفقات المفتوحة ويتدخل للإغلاق المبكر عند:
-    1) انعكاس الاتجاه الكمي بثقة >= exit_conf_threshold
-    2) صدمة أخبار/سيولة مفاجئة (RVOL >= 2.2) مع كسر خط كالمان عكس الصفقة
-    """
     closed_alerts = []
     for pos_item in open_positions:
         epic = pos_item["market"]["epic"]
         deal_id = pos_item["position"]["dealId"]
-        pos_dir = pos_item["position"]["direction"]  # BUY or SELL
+        pos_dir = pos_item["position"]["direction"]
         upl = pos_item["position"]["upl"]
 
         analysis = analyses_cache.get(epic)
@@ -291,11 +287,8 @@ def run_adaptive_exit_guard(cst, token, open_positions, analyses_cache, exit_con
         kalman = analysis["kalman"]
 
         reason = None
-        # الشرط 1: انعكاس الاتجاه الكمي القوي ضد الصفقة
         if cur_dir != pos_dir and cur_conf >= exit_conf_threshold:
             reason = f"انعكاس اتجاه مؤكد إلى {cur_dir} (ثقة {cur_conf}%)"
-
-        # الشرط 2: صدمة أخبار/سيولة مفاجئة مع كسر كالمان عكس الصفقة
         elif rvol >= 2.2:
             if pos_dir == "BUY" and price < kalman:
                 reason = f"صدمة سيولة/أخبار هابطة (RVOL={rvol}) وكسر كالمان"
@@ -406,12 +399,12 @@ def ask_gemini_advisor(prompt_text, context_summary):
     genai.configure(api_key=GEMINI_API_KEY)
     models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.1 المزود بحارس الخروج التكيفي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.2 المزود بحارس الخروج التكيفي.
     بيانات النظام والذاكرة الحالية:
     {context_summary}
     
     سؤال المستخدم: {prompt_text}
-    أجب باحترافية ووضوح واختصار باللغة العربية.
+    أجب باحترافية ووضوح واختصار باللغة العربية بدون رموز ماركداون معقدة حتى يسهل نطقها صوتياً.
     """
     for m in models:
         try:
@@ -431,7 +424,7 @@ if "memory_data" not in st.session_state:
     st.session_state.memory_data = mem
     st.session_state.memory_sha = sha
 
-st.title("🎯 10D Sniper Core V4.1 — Adaptive Exit Guard & Self-Learning")
+st.title("🎯 10D Sniper Core V4.2 — Voice, Adaptive Exit & Self-Learning")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص والحماية")
@@ -460,7 +453,6 @@ if not cst:
     st.error("❌ تعذر الاتصال بحساب Capital.com Demo. تأكد من المفاتيح في Secrets.")
     st.stop()
 
-# جلب الصفقات المفتوحة وتحليل الأصول
 positions_data = capital_request("GET", "/positions", cst, token)
 open_positions = positions_data.get("positions", []) if positions_data else []
 open_epics = {p["market"]["epic"] for p in open_positions}
@@ -471,7 +463,6 @@ for epic in assets:
     if res_a:
         analyses_cache[epic] = res_a
 
-# تشغيل حارس الخروج التكيفي لحماية الصفقات المفتوحة
 if adaptive_exit and open_positions:
     exit_alerts = run_adaptive_exit_guard(
         cst, token, open_positions, analyses_cache, exit_conf_threshold, st.session_state.memory_data
@@ -483,7 +474,6 @@ if adaptive_exit and open_positions:
         open_positions = positions_data.get("positions", []) if positions_data else []
         open_epics = {p["market"]["epic"] for p in open_positions}
 
-# مزامنة الصفقات المغلقة وتحديث الأوزان تلقائياً
 st.session_state.memory_data, learned = sync_closed_trades_and_learn(
     cst, token, st.session_state.memory_data
 )
@@ -491,7 +481,6 @@ if learned:
     save_github_memory(st.session_state.memory_data, st.session_state.get("memory_sha"))
     st.toast("🧠 القناص تعلم من صفقة مغلقة وحدّث أوزان المؤشرات!", icon="🎯")
 
-# جلب بيانات الحساب
 accounts = capital_request("GET", "/accounts", cst, token)
 balance = accounts["accounts"][0]["balance"]["balance"] if accounts else 0.0
 pnl_open = accounts["accounts"][0]["balance"]["profitLoss"] if accounts else 0.0
@@ -557,19 +546,59 @@ with tab2:
         st.info("لم تُغلق أي صفقة بعد منذ تفعيل الذاكرة الدائمة. أول صفقة تُغلق ستُسجل هنا فوراً وتُعدّل الأوزان.")
 
 with tab3:
-    st.subheader("🤖 اسأل القناص عن أدائه وذاكرته")
-    user_q = st.text_input("اكتب سؤالك هنا (مثال: كيف يحمي حارس الخروج التكيفي صفقاتي؟)")
-    if st.button("إرسال") and user_q:
-        ctx = json.dumps({
-            "balance": balance,
-            "adaptive_exit_enabled": adaptive_exit,
-            "exit_conf_threshold": exit_conf_threshold,
-            "weights": st.session_state.memory_data["weights"],
-            "total_learned_trades": len(st.session_state.memory_data["closed_trades"]),
-            "recent_trades": st.session_state.memory_data["closed_trades"][-5:]
-        }, ensure_ascii=False)
-        ans = ask_gemini_advisor(user_q, ctx)
-        st.write(ans)
+    st.subheader("🎙️ المستشار الذكي — تكلم مع القناص بالصوت والكتابة")
+    
+    ctx = json.dumps({
+        "balance": balance,
+        "open_positions_count": len(open_positions),
+        "adaptive_exit_enabled": adaptive_exit,
+        "exit_conf_threshold": exit_conf_threshold,
+        "weights": st.session_state.memory_data["weights"],
+        "total_learned_trades": len(st.session_state.memory_data["closed_trades"]),
+        "recent_trades": st.session_state.memory_data["closed_trades"][-5:]
+    }, ensure_ascii=False)
 
-time.sleep(20)
-st.rerun()
+    audio_value = st.audio_input("🎤 اضغط للتحدث مع القناص مباشرة")
+    user_q = st.text_input("أو اكتب سؤالك هنا:")
+    send_text = st.button("إرسال السؤال المكتوب")
+
+    ans = None
+    if audio_value is not None:
+        with st.spinner("🎧 القناص يسمعك ويحلل بياناته..."):
+            try:
+                genai.configure(api_key=GEMINI_API_KEY)
+                for m in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+                    try:
+                        model = genai.GenerativeModel(m)
+                        audio_bytes = audio_value.getvalue()
+                        response = model.generate_content([
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.2. بيانات الحساب والذاكرة: {ctx}. اسمع سؤال المستخدم وأجب باحترافية واختصار باللغة العربية بدون رموز ماركداون.",
+                            {"mime_type": "audio/wav", "data": audio_bytes}
+                        ])
+                        ans = response.text
+                        break
+                    except Exception:
+                        continue
+            except Exception as e:
+                st.error(f"حدث خطأ أثناء معالجة الصوت: {e}")
+    elif send_text and user_q:
+        with st.spinner("🧠 جاري التفكير..."):
+            ans = ask_gemini_advisor(user_q, ctx)
+
+    if ans:
+        st.success("رد القناص:")
+        st.write(ans)
+        try:
+            clean_text = ans.replace("*", "").replace("#", "")
+            tts = gTTS(text=clean_text, lang="ar")
+            fp = io.BytesIO()
+            tts.write_to_fp(fp)
+            fp.seek(0)
+            st.audio(fp, format="audio/mp3", autoplay=True)
+        except Exception:
+            st.info("تم عرض الرد مكتوباً (تعذر توليد الصوت حالياً).")
+
+# إيقاف التحديث التلقائي مؤقتاً لو المستخدم بيستخدم المايكروفون عشان ما يقطعش التسجيل
+if audio_value is None:
+    time.sleep(20)
+    st.rerun()
