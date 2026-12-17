@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.6 | Synced & Self-Learning", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.7 | Synced & Self-Learning", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -101,6 +101,7 @@ def load_github_memory():
         "auto_conf_threshold": 85.0,
         "peak_pnls": {},
         "open_signals": {},
+        "tracked_positions": {},
         "closed_trades": [],
         "ai_lessons": [],
         "last_updated": datetime.now(timezone.utc).isoformat()
@@ -121,6 +122,7 @@ def load_github_memory():
             data.setdefault("auto_conf_threshold", 85.0)
             data.setdefault("peak_pnls", {})
             data.setdefault("open_signals", {})
+            data.setdefault("tracked_positions", {})
             data.setdefault("closed_trades", [])
             data.setdefault("ai_lessons", [])
             return data
@@ -144,7 +146,7 @@ def save_github_memory(memory_data):
 
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3.6 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.7 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -176,7 +178,7 @@ def generate_ai_lesson(trade_record):
     for m in get_available_gemini_models(GEMINI_API_KEY)[:2]:
         try:
             model = genai.GenerativeModel(m)
-            res = model.generate_content(prompt, request_options={"timeout": 30})
+            res = model.generate_content(prompt, request_options={"timeout": 25})
             return res.text.strip().replace("*", "").replace("#", "")
         except Exception:
             continue
@@ -411,49 +413,81 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
 
 
 # ==========================================
-# 8. مزامنة الصفقات المغلقة والتعلم (Fixed Filter)
+# 8. مزامنة الصفقات المغلقة والتعلم (Instant + API)
 # ==========================================
-def sync_closed_trades_and_learn(cst, token, memory_data):
-    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 604800})
-    if not tx_data or "transactions" not in tx_data:
-        return memory_data, False
-
+def sync_closed_trades_and_learn(cst, token, open_positions, memory_data):
     recorded_refs = {t.get("reference") for t in memory_data["closed_trades"]}
+    tracked = memory_data.setdefault("tracked_positions", {})
     updated = False
 
-    for tx in tx_data["transactions"]:
-        tx_type = str(tx.get("transactionType", "")).upper()
-        ref = tx.get("reference") or tx.get("dealId")
-        # تجاهل الإيداع والسحب فقط، وقبول أي معاملة تداول/ربح/خسارة
-        if tx_type in ["DEPOSIT", "WITHDRAWAL"] or not ref or ref in recorded_refs:
+    # 1) تحديث قائمة الصفقات المفتوحة الحالية
+    current_ids = set()
+    for p in open_positions:
+        did = p["position"]["dealId"]
+        current_ids.add(did)
+        tracked[did] = {
+            "epic": p["market"]["epic"],
+            "direction": p["position"]["direction"],
+            "size": p["position"]["size"],
+            "last_upl": round(float(p["position"]["upl"]), 2)
+        }
+
+    # 2) أي صفقة كانت مفتوحة واختفت -> سجلها فوراً في الصندوق الأسود
+    closed_ids = [did for did in list(tracked.keys()) if did not in current_ids]
+    for did in closed_ids:
+        info = tracked.pop(did)
+        if did in recorded_refs:
             continue
-
-        try:
-            pnl = float(tx.get("size", 0.0))
-        except Exception:
-            pnl = 0.0
-
-        epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
+        epic = info.get("epic", "UNKNOWN")
+        pnl = float(info.get("last_upl", 0.0))
         signal_info = memory_data.get("open_signals", {}).pop(epic, None)
         active_factors = signal_info.get("active_factors", {k: 1.0 for k in DEFAULT_WEIGHTS}) if signal_info else {k: 1.0 for k in DEFAULT_WEIGHTS}
-        exit_reason = signal_info.get("exit_reason", tx_type) if signal_info else tx_type
+        exit_reason = signal_info.get("exit_reason", "إغلاق يدوي / TP / SL") if signal_info else "إغلاق يدوي / TP / SL"
 
         trade_record = {
-            "reference": ref,
+            "reference": did,
             "epic": epic,
-            "direction": signal_info.get("direction", "N/A") if signal_info else "N/A",
+            "direction": info.get("direction", "N/A"),
             "confidence": signal_info.get("confidence", 0) if signal_info else 0,
             "pnl": round(pnl, 2),
             "result": "WIN" if pnl > 0 else "LOSS",
             "exit_reason": exit_reason,
-            "closed_at": tx.get("dateUtc", datetime.now(timezone.utc).isoformat()),
+            "closed_at": datetime.now(timezone.utc).isoformat(),
             "factors": active_factors
         }
-
         memory_data["closed_trades"].append(trade_record)
         memory_data = update_learning_from_trade(memory_data, trade_record)
-        recorded_refs.add(ref)
+        recorded_refs.add(did)
         updated = True
+
+    # 3) دعم إضافي من /history/transactions (آخر 24 ساعة)
+    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 86400})
+    if tx_data and "transactions" in tx_data:
+        for tx in tx_data["transactions"]:
+            tx_type = str(tx.get("transactionType", "")).upper()
+            ref = tx.get("reference") or tx.get("dealId")
+            if tx_type in ["DEPOSIT", "WITHDRAWAL"] or not ref or ref in recorded_refs:
+                continue
+            try:
+                pnl = float(tx.get("size", 0.0))
+            except Exception:
+                pnl = 0.0
+            epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
+            trade_record = {
+                "reference": ref,
+                "epic": epic,
+                "direction": "N/A",
+                "confidence": 0,
+                "pnl": round(pnl, 2),
+                "result": "WIN" if pnl > 0 else "LOSS",
+                "exit_reason": tx_type,
+                "closed_at": tx.get("dateUtc", datetime.now(timezone.utc).isoformat()),
+                "factors": {k: 1.0 for k in DEFAULT_WEIGHTS}
+            }
+            memory_data["closed_trades"].append(trade_record)
+            memory_data = update_learning_from_trade(memory_data, trade_record)
+            recorded_refs.add(ref)
+            updated = True
 
     return memory_data, updated
 
@@ -502,7 +536,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
     genai.configure(api_key=GEMINI_API_KEY)
     last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.6 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.7 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
     بيانات النظام الحالية (تتضمن الصفقات المفتوحة الآن والرصيد والذاكرة والدروس):
     {context_summary}
     
@@ -526,7 +560,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.6 — Synced & Self-Learning")
+st.title("🎯 10D Sniper Core V4.3.7 — Synced & Self-Learning")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -590,7 +624,7 @@ if open_positions:
         open_epics = {p["market"]["epic"] for p in open_positions}
 
 st.session_state.memory_data, learned = sync_closed_trades_and_learn(
-    cst, token, st.session_state.memory_data
+    cst, token, open_positions, st.session_state.memory_data
 )
 if learned:
     if save_github_memory(st.session_state.memory_data):
@@ -702,7 +736,7 @@ with tab3:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.6. بيانات الحساب والصفقات المفتوحة الآن والذاكرة: {ctx}. أجب بدقة واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.7. بيانات الحساب والصفقات المفتوحة الآن والذاكرة: {ctx}. أجب بدقة واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": mime_t, "data": audio_value.getvalue()}
                         ], request_options={"timeout": 45})
                         ans = response.text
