@@ -36,7 +36,7 @@
     "EURUSD": {
       "direction": "BUY",
       "confidence": 88.0,
-      "entry_price": 1.0704,
+      "entry_price": 1.0706,
       "active_factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
@@ -44,11 +44,11 @@
         "rvol_liquidity": 0.4,
         "atr_volatility": 1.0
       },
-      "opened_at": "2026-12-17T16:12:05.055926+00:00"
+      "opened_at": "2026-12-17T16:15:12.950508+00:00"
     }
   },
   "closed_trades": [],
-  "last_updated": "2026-12-17T16:15:10.933009+00:00",
+  "last_updated": "2026-12-17T16:15:12.950533+00:00",
   "auto_conf_threshold": 85.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
