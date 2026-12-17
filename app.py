@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.3 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.4 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -45,26 +45,29 @@ DEFAULT_WEIGHTS = {
 }
 
 # ==========================================
-# Helper: اختيار موديل Gemini شغال تلقائياً
+# Helper: اختيار موديل Gemini شغال بسرعة وتخزينه في الكاش
 # ==========================================
-def get_available_gemini_models():
-    if not GEMINI_API_KEY:
+@st.cache_data(ttl=3600)
+def get_available_gemini_models(api_key):
+    if not api_key:
         return []
-    genai.configure(api_key=GEMINI_API_KEY)
+    genai.configure(api_key=api_key)
     try:
         models = [
             m.name for m in genai.list_models()
             if "generateContent" in getattr(m, "supported_generation_methods", [])
             and "gemini" in m.name.lower()
+            and "image" not in m.name.lower()
+            and "tts" not in m.name.lower()
+            and "embedding" not in m.name.lower()
         ]
-        # ترتيب الأولوية: 2.5 flash -> 2.0 flash -> أي flash -> أي gemini
         def score(name):
             n = name.lower()
-            if "2.5-flash" in n and "preview" not in n:
+            if "2.5-flash" in n and "preview" not in n and "lite" not in n:
                 return 0
-            if "2.5-flash" in n:
+            if "2.0-flash" in n and "lite" not in n:
                 return 1
-            if "2.0-flash" in n:
+            if "2.5-flash" in n:
                 return 2
             if "flash" in n:
                 return 3
@@ -139,7 +142,7 @@ def save_github_memory(memory_data):
 
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3.3 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.4 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -168,10 +171,10 @@ def generate_ai_lesson(trade_record):
     {json.dumps(trade_record, ensure_ascii=False)}
     استخلص درساً عملياً واحداً مختصراً جداً (سطر واحد بالعربية) يتعلمه البوت ليحسن صفقاته القادمة.
     """
-    for m in get_available_gemini_models()[:3]:
+    for m in get_available_gemini_models(GEMINI_API_KEY)[:2]:
         try:
             model = genai.GenerativeModel(m)
-            res = model.generate_content(prompt)
+            res = model.generate_content(prompt, request_options={"timeout": 15})
             return res.text.strip().replace("*", "").replace("#", "")
         except Exception:
             continue
@@ -486,30 +489,30 @@ def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data):
 
 
 # ==========================================
-# 10. المساعد الذكي (Gemini - اختيار الموديل تلقائياً)
+# 10. المساعد الذكي (Gemini - سريع ومحدد بمهلة 15 ثانية)
 # ==========================================
 def ask_gemini_advisor(prompt_text, context_summary):
     if not GEMINI_API_KEY:
-        return "⚠️ مفتاح Gemini غير مضاف في Secrets."
+        return "⚠️ مفتاح Gemini غير مضاف في Secrets.", ""
     genai.configure(api_key=GEMINI_API_KEY)
     last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.3 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.4 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
     بيانات النظام والذاكرة والدروس المستفادة الحالية:
     {context_summary}
     
     سؤال المستخدم: {prompt_text}
     أجب باحترافية ووضوح واختصار باللغة العربية بدون رموز ماركداون.
     """
-    for m in get_available_gemini_models()[:5]:
+    for m in get_available_gemini_models(GEMINI_API_KEY)[:3]:
         try:
             model = genai.GenerativeModel(m)
-            response = model.generate_content(full_prompt)
-            return response.text
+            response = model.generate_content(full_prompt, request_options={"timeout": 15})
+            return response.text, m
         except Exception as e:
-            last_err = str(e)
+            last_err = f"[{m}] {e}"
             continue
-    return f"⚠️ تعذر الاتصال بنماذج Gemini: {last_err}"
+    return f"⚠️ تعذر الاتصال بنماذج Gemini: {last_err}", ""
 
 
 # ==========================================
@@ -518,7 +521,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.3 — Self-Learning & Trailing Profit Lock")
+st.title("🎯 10D Sniper Core V4.3.4 — Self-Learning & Trailing Profit Lock")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -677,34 +680,36 @@ with tab3:
     send_text = st.button("إرسال السؤال المكتوب")
 
     ans = None
+    used_model = ""
     if audio_value is not None and (send_audio or True):
         if not GEMINI_API_KEY:
             st.error("⚠️ مفتاح GEMINI_API_KEY غير مضاف في Secrets.")
         else:
-            with st.spinner("🎧 القناص يسمعك ويحلل بياناته..."):
+            with st.spinner("🎧 القناص يسمعك (الرد خلال ثوانٍ)..."):
                 genai.configure(api_key=GEMINI_API_KEY)
                 mime_t = getattr(audio_value, "type", None) or "audio/wav"
                 last_err = ""
-                for m in get_available_gemini_models()[:5]:
+                for m in get_available_gemini_models(GEMINI_API_KEY)[:3]:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.3. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.4. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": mime_t, "data": audio_value.getvalue()}
-                        ])
+                        ], request_options={"timeout": 15})
                         ans = response.text
+                        used_model = m
                         break
                     except Exception as e:
-                        last_err = str(e)
+                        last_err = f"[{m}] {e}"
                         continue
                 if not ans and last_err:
                     st.error(f"❌ سبب عدم رد القناص على الصوت: {last_err}")
     elif send_text and user_q:
         with st.spinner("🧠 جاري التفكير..."):
-            ans = ask_gemini_advisor(user_q, ctx)
+            ans, used_model = ask_gemini_advisor(user_q, ctx)
 
     if ans:
-        st.success("رد القناص:")
+        st.success(f"رد القناص ({used_model}):")
         st.write(ans)
         try:
             tts = gTTS(text=ans.replace("*", "").replace("#", ""), lang="ar")
