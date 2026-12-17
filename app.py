@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.2 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.3 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -43,6 +43,35 @@ DEFAULT_WEIGHTS = {
     "rvol_liquidity": 20.0,
     "atr_volatility": 20.0
 }
+
+# ==========================================
+# Helper: اختيار موديل Gemini شغال تلقائياً
+# ==========================================
+def get_available_gemini_models():
+    if not GEMINI_API_KEY:
+        return []
+    genai.configure(api_key=GEMINI_API_KEY)
+    try:
+        models = [
+            m.name for m in genai.list_models()
+            if "generateContent" in getattr(m, "supported_generation_methods", [])
+            and "gemini" in m.name.lower()
+        ]
+        # ترتيب الأولوية: 2.5 flash -> 2.0 flash -> أي flash -> أي gemini
+        def score(name):
+            n = name.lower()
+            if "2.5-flash" in n and "preview" not in n:
+                return 0
+            if "2.5-flash" in n:
+                return 1
+            if "2.0-flash" in n:
+                return 2
+            if "flash" in n:
+                return 3
+            return 4
+        return sorted(models, key=score)
+    except Exception:
+        return ["gemini-2.5-flash", "gemini-2.0-flash"]
 
 # ==========================================
 # 3. محرك الذاكرة الدائمة (GitHub - Fixed 409 Conflict)
@@ -110,7 +139,7 @@ def save_github_memory(memory_data):
 
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3.2 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.3 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -133,18 +162,20 @@ def save_github_memory(memory_data):
 def generate_ai_lesson(trade_record):
     if not GEMINI_API_KEY:
         return None
-    try:
-        genai.configure(api_key=GEMINI_API_KEY)
-        model = genai.GenerativeModel("gemini-2.5-flash")
-        prompt = f"""
-        أنت مدرب تداول كمي. هذه بيانات صفقة أُغلقت للتو:
-        {json.dumps(trade_record, ensure_ascii=False)}
-        استخلص درساً عملياً واحداً مختصراً جداً (سطر واحد بالعربية) يتعلمه البوت ليحسن صفقاته القادمة.
-        """
-        res = model.generate_content(prompt)
-        return res.text.strip().replace("*", "").replace("#", "")
-    except Exception:
-        return None
+    genai.configure(api_key=GEMINI_API_KEY)
+    prompt = f"""
+    أنت مدرب تداول كمي. هذه بيانات صفقة أُغلقت للتو:
+    {json.dumps(trade_record, ensure_ascii=False)}
+    استخلص درساً عملياً واحداً مختصراً جداً (سطر واحد بالعربية) يتعلمه البوت ليحسن صفقاته القادمة.
+    """
+    for m in get_available_gemini_models()[:3]:
+        try:
+            model = genai.GenerativeModel(m)
+            res = model.generate_content(prompt)
+            return res.text.strip().replace("*", "").replace("#", "")
+        except Exception:
+            continue
+    return None
 
 
 def update_learning_from_trade(memory_data, trade_record):
@@ -455,23 +486,22 @@ def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data):
 
 
 # ==========================================
-# 10. المساعد الذكي (Gemini - مع إظهار أي خطأ بوضوح)
+# 10. المساعد الذكي (Gemini - اختيار الموديل تلقائياً)
 # ==========================================
 def ask_gemini_advisor(prompt_text, context_summary):
     if not GEMINI_API_KEY:
         return "⚠️ مفتاح Gemini غير مضاف في Secrets."
     genai.configure(api_key=GEMINI_API_KEY)
-    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
     last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.2 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.3 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
     بيانات النظام والذاكرة والدروس المستفادة الحالية:
     {context_summary}
     
     سؤال المستخدم: {prompt_text}
     أجب باحترافية ووضوح واختصار باللغة العربية بدون رموز ماركداون.
     """
-    for m in models:
+    for m in get_available_gemini_models()[:5]:
         try:
             model = genai.GenerativeModel(m)
             response = model.generate_content(full_prompt)
@@ -488,7 +518,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.2 — Self-Learning & Trailing Profit Lock")
+st.title("🎯 10D Sniper Core V4.3.3 — Self-Learning & Trailing Profit Lock")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -655,11 +685,11 @@ with tab3:
                 genai.configure(api_key=GEMINI_API_KEY)
                 mime_t = getattr(audio_value, "type", None) or "audio/wav"
                 last_err = ""
-                for m in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
+                for m in get_available_gemini_models()[:5]:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.2. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.3. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": mime_t, "data": audio_value.getvalue()}
                         ])
                         ans = response.text
