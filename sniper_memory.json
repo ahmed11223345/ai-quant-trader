@@ -32,6 +32,19 @@
         "atr_volatility": 1.0
       },
       "opened_at": "2026-12-17T16:28:14.180541+00:00"
+    },
+    "GOLD": {
+      "direction": "BUY",
+      "confidence": 89.6,
+      "entry_price": 3677.125,
+      "active_factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      },
+      "opened_at": "2026-12-17T16:32:08.974460+00:00"
     }
   },
   "closed_trades": [
@@ -495,7 +508,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-17T16:32:06.379690+00:00",
+  "last_updated": "2026-12-17T16:32:08.974493+00:00",
   "auto_conf_threshold": 87.5,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
@@ -509,5 +522,18 @@
     "00000000-7bbe-efd6-04a5-23250055311e": 2.093
   },
   "ai_lessons": [],
-  "tracked_positions": {}
+  "tracked_positions": {
+    "00000000-7bbe-efd6-04a5-23250055311e": {
+      "epic": "US100",
+      "direction": "BUY",
+      "size": 0.23,
+      "last_upl": 2.09
+    },
+    "00000000-7bbe-eff1-04a5-23250055311e": {
+      "epic": "EURUSD",
+      "direction": "BUY",
+      "size": 9400,
+      "last_upl": -2.73
+    }
+  }
 }
