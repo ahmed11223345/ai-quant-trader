@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.1 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.2 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -108,10 +108,9 @@ def save_github_memory(memory_data):
         json.dumps(memory_data, indent=2, ensure_ascii=False).encode("utf-8")
     ).decode("utf-8")
 
-    # جلب أحدث sha دائماً لمنع خطأ 409 Conflict
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3.1 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.2 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -129,7 +128,7 @@ def save_github_memory(memory_data):
 
 
 # ==========================================
-# 4. محرك التعلم الذاتي وتشريح الصفقات (Self-Learning Brain)
+# 4. محرك التعلم الذاتي وتشريح الصفقات
 # ==========================================
 def generate_ai_lesson(trade_record):
     if not GEMINI_API_KEY:
@@ -154,7 +153,6 @@ def update_learning_from_trade(memory_data, trade_record):
     active_factors = trade_record.get("factors", {})
     is_win = pnl > 0
 
-    # 1) تعديل أوزان المؤشرات
     lr = 0.06 if is_win else -0.08
     for factor, score_ratio in active_factors.items():
         if factor in weights and score_ratio > 0.5:
@@ -167,7 +165,6 @@ def update_learning_from_trade(memory_data, trade_record):
             weights[k] = round((weights[k] / total) * 100.0, 2)
     memory_data["weights"] = weights
 
-    # 2) المعايرة الذاتية لعتبة الثقة (Auto-Threshold Calibration)
     cur_thresh = memory_data.get("auto_conf_threshold", 85.0)
     if is_win:
         cur_thresh = max(80.0, cur_thresh - 0.5)
@@ -175,7 +172,6 @@ def update_learning_from_trade(memory_data, trade_record):
         cur_thresh = min(94.0, cur_thresh + 1.5)
     memory_data["auto_conf_threshold"] = round(cur_thresh, 1)
 
-    # 3) استخلاص درس ذكي من Gemini وحفظه في الذاكرة
     lesson = generate_ai_lesson(trade_record)
     if lesson:
         memory_data.setdefault("ai_lessons", []).append({
@@ -184,7 +180,7 @@ def update_learning_from_trade(memory_data, trade_record):
             "result": trade_record.get("result"),
             "lesson": lesson
         })
-        memory_data["ai_lessons"] = memory_data["ai_lessons"][-20:]  # حفظ آخر 20 درس
+        memory_data["ai_lessons"] = memory_data["ai_lessons"][-20:]
 
     return memory_data
 
@@ -334,7 +330,6 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
         pos_dir = pos_item["position"]["direction"]
         upl = float(pos_item["position"]["upl"])
 
-        # تحديث أعلى ربح وصلت له الصفقة (Peak PnL)
         prev_peak = float(peak_pnls.get(deal_id, 0.0))
         if upl > prev_peak:
             peak_pnls[deal_id] = upl
@@ -343,7 +338,6 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
 
         reason = None
 
-        # 1) حارس حجز الأرباح المتحرك (Trailing Profit Lock)
         if prev_peak >= profit_lock_start:
             allowed_floor = prev_peak * (1.0 - (pullback_pct / 100.0))
             if upl <= allowed_floor:
@@ -351,7 +345,6 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
             elif upl <= 0.5:
                 reason = f"حماية التعادل (Break-Even) بعد ربح سابق ${prev_peak:.2f}"
 
-        # 2) انعكاس الاتجاه الكمي أو صدمة أخبار مفاجئة
         if not reason:
             analysis = analyses_cache.get(epic) or analyze_asset(epic, cst, token, memory_data["weights"])
             if analysis:
@@ -382,7 +375,7 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
 
 
 # ==========================================
-# 8. مزامنة الصفقات المغلقة والتعلم (Fixed Sync)
+# 8. مزامنة الصفقات المغلقة والتعلم
 # ==========================================
 def sync_closed_trades_and_learn(cst, token, memory_data):
     tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 172800})
@@ -462,15 +455,16 @@ def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data):
 
 
 # ==========================================
-# 10. المساعد الذكي (Gemini)
+# 10. المساعد الذكي (Gemini - مع إظهار أي خطأ بوضوح)
 # ==========================================
 def ask_gemini_advisor(prompt_text, context_summary):
     if not GEMINI_API_KEY:
         return "⚠️ مفتاح Gemini غير مضاف في Secrets."
     genai.configure(api_key=GEMINI_API_KEY)
     models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
+    last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.1 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.2 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
     بيانات النظام والذاكرة والدروس المستفادة الحالية:
     {context_summary}
     
@@ -482,9 +476,10 @@ def ask_gemini_advisor(prompt_text, context_summary):
             model = genai.GenerativeModel(m)
             response = model.generate_content(full_prompt)
             return response.text
-        except Exception:
+        except Exception as e:
+            last_err = str(e)
             continue
-    return "⚠️ تعذر الاتصال بنماذج Gemini حالياً، حاول مرة أخرى."
+    return f"⚠️ تعذر الاتصال بنماذج Gemini: {last_err}"
 
 
 # ==========================================
@@ -493,7 +488,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.1 — Self-Learning & Trailing Profit Lock")
+st.title("🎯 10D Sniper Core V4.3.2 — Self-Learning & Trailing Profit Lock")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -544,7 +539,6 @@ for epic in assets:
     if res_a:
         analyses_cache[epic] = res_a
 
-# تشغيل حارس حجز الأرباح المتحرك والخروج التكيفي
 if open_positions:
     exit_alerts = run_adaptive_exit_and_profit_lock(
         cst, token, open_positions, analyses_cache, exit_conf_threshold,
@@ -557,7 +551,6 @@ if open_positions:
         open_positions = positions_data.get("positions", []) if positions_data else []
         open_epics = {p["market"]["epic"] for p in open_positions}
 
-# مزامنة الصفقات المغلقة والتعلم الذاتي
 st.session_state.memory_data, learned = sync_closed_trades_and_learn(
     cst, token, st.session_state.memory_data
 )
@@ -649,27 +642,33 @@ with tab3:
     }, ensure_ascii=False)
 
     audio_value = st.audio_input("🎤 اضغط للتحدث مع القناص مباشرة")
+    send_audio = st.button("🎧 إرسال الصوت للقناص") if audio_value is not None else False
     user_q = st.text_input("أو اكتب سؤالك هنا:")
     send_text = st.button("إرسال السؤال المكتوب")
 
     ans = None
-    if audio_value is not None:
-        with st.spinner("🎧 القناص يسمعك ويحلل بياناته..."):
-            try:
+    if audio_value is not None and (send_audio or True):
+        if not GEMINI_API_KEY:
+            st.error("⚠️ مفتاح GEMINI_API_KEY غير مضاف في Secrets.")
+        else:
+            with st.spinner("🎧 القناص يسمعك ويحلل بياناته..."):
                 genai.configure(api_key=GEMINI_API_KEY)
-                for m in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+                mime_t = getattr(audio_value, "type", None) or "audio/wav"
+                last_err = ""
+                for m in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.1. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
-                            {"mime_type": "audio/wav", "data": audio_value.getvalue()}
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.2. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
+                            {"mime_type": mime_t, "data": audio_value.getvalue()}
                         ])
                         ans = response.text
                         break
-                    except Exception:
+                    except Exception as e:
+                        last_err = str(e)
                         continue
-            except Exception as e:
-                st.error(f"حدث خطأ أثناء معالجة الصوت: {e}")
+                if not ans and last_err:
+                    st.error(f"❌ سبب عدم رد القناص على الصوت: {last_err}")
     elif send_text and user_q:
         with st.spinner("🧠 جاري التفكير..."):
             ans = ask_gemini_advisor(user_q, ctx)
@@ -683,8 +682,8 @@ with tab3:
             tts.write_to_fp(fp)
             fp.seek(0)
             st.audio(fp, format="audio/mp3", autoplay=True)
-        except Exception:
-            pass
+        except Exception as e:
+            st.warning(f"تعذر تشغيل الصوت المسموع: {e}")
 
 if audio_value is None:
     time.sleep(20)
