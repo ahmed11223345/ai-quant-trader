@@ -6,7 +6,21 @@
     "rvol_liquidity": 17.35,
     "atr_volatility": 20.66
   },
-  "open_signals": {},
+  "open_signals": {
+    "US100": {
+      "direction": "BUY",
+      "confidence": 89.6,
+      "entry_price": 27200.7,
+      "active_factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      },
+      "opened_at": "2026-12-17T16:28:12.431739+00:00"
+    }
+  },
   "closed_trades": [
     {
       "reference": "147408909641373",
@@ -468,7 +482,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-17T16:27:46.416634+00:00",
+  "last_updated": "2026-12-17T16:28:12.431764+00:00",
   "auto_conf_threshold": 87.5,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
