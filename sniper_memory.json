@@ -47,9 +47,367 @@
       "opened_at": "2026-12-17T16:15:12.950508+00:00"
     }
   },
-  "closed_trades": [],
-  "last_updated": "2026-12-17T16:23:45.079011+00:00",
-  "auto_conf_threshold": 85.0,
+  "closed_trades": [
+    {
+      "reference": "147408909641373",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 9.33,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:15:01.335",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147408903349808",
+      "epic": "EURUSD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 0.37,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:14:55.673",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147408713554959",
+      "epic": "EURUSD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 2.02,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:11:54.550",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147408711457789",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 2.33,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:11:52.102",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147408704117695",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -7.93,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:11:45.268",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147408640153817",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 3.6,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:10:44.385",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147408639105239",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 3.82,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T16:10:43.858",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147392004528763",
+      "epic": "EURUSD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 0.38,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T11:46:19.008",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147391966779534",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -15.42,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T11:45:43.005",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147390999987005",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -15.21,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T11:30:21.613",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147390023756528",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 11.26,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T11:14:50.710",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147389783629625",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 10.76,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T11:11:01.990",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147387105551291",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -15.07,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T10:28:27.835",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147348538978737",
+      "epic": "EURUSD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 1.25,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T00:15:27.985",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147348535832990",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 4.51,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T00:15:24.058",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147348518007090",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 7.03,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T00:15:07.279",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147347972744645",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -9.28,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-17T00:06:26.999",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147347292216059",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -15.42,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-16T23:55:38.973",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147346092640353",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -15.51,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-16T23:36:34.709",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147341886780106",
+      "epic": "NVDA",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 20.25,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-16T22:29:43.390",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147340154613435",
+      "epic": "NVDA",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -0.14,
+      "result": "LOSS",
+      "exit_reason": "SWAP",
+      "closed_at": "2026-12-16T22:02:11.614",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    }
+  ],
+  "last_updated": "2026-12-17T16:23:48.861809+00:00",
+  "auto_conf_threshold": 90.5,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
     "00000000-7bbe-8d67-04a5-23250055311e": 2.208,
@@ -62,5 +420,24 @@
     "00000000-7bbe-d2ea-04a5-23250055311e": 5.4384
   },
   "ai_lessons": [],
-  "tracked_positions": {}
+  "tracked_positions": {
+    "00000000-7bbe-d013-04a5-23250055311e": {
+      "epic": "US100",
+      "direction": "BUY",
+      "size": 0.23,
+      "last_upl": 7.61
+    },
+    "00000000-7bbe-d04a-04a5-23250055311e": {
+      "epic": "EURUSD",
+      "direction": "BUY",
+      "size": 9300,
+      "last_upl": 8.65
+    },
+    "00000000-7bbe-d2ea-04a5-23250055311e": {
+      "epic": "GOLD",
+      "direction": "BUY",
+      "size": 2.06,
+      "last_upl": 5.44
+    }
+  }
 }
