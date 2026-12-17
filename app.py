@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.1 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -111,7 +111,7 @@ def save_github_memory(memory_data):
     # جلب أحدث sha دائماً لمنع خطأ 409 Conflict
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.1 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -190,18 +190,26 @@ def update_learning_from_trade(memory_data, trade_record):
 
 
 # ==========================================
-# 5. الاتصال بمنصة Capital.com
+# 5. الاتصال بمنصة Capital.com (مع تثبيت الجلسة)
 # ==========================================
-def get_capital_session():
+def get_capital_session(force_refresh=False):
+    if not force_refresh and st.session_state.get("cap_cst") and st.session_state.get("cap_token"):
+        return st.session_state.cap_cst, st.session_state.cap_token, None
+
     url = f"{BASE_URL}/session"
     headers = {"X-CAP-API-KEY": CAPITAL_API_KEY, "Content-Type": "application/json"}
     payload = {"identifier": CAPITAL_IDENTIFIER, "password": CAPITAL_PASSWORD, "encryptedPassword": False}
-    try:
-        res = requests.post(url, headers=headers, json=payload, timeout=10)
-        if res.status_code == 200:
-            return res.headers.get("CST"), res.headers.get("X-SECURITY-TOKEN"), res.json()
-    except Exception:
-        pass
+    for _ in range(2):
+        try:
+            res = requests.post(url, headers=headers, json=payload, timeout=12)
+            if res.status_code == 200:
+                cst = res.headers.get("CST")
+                token = res.headers.get("X-SECURITY-TOKEN")
+                st.session_state.cap_cst = cst
+                st.session_state.cap_token = token
+                return cst, token, res.json()
+        except Exception:
+            time.sleep(1)
     return None, None, None
 
 
@@ -462,7 +470,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
     genai.configure(api_key=GEMINI_API_KEY)
     models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.1 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
     بيانات النظام والذاكرة والدروس المستفادة الحالية:
     {context_summary}
     
@@ -485,7 +493,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3 — Self-Learning & Trailing Profit Lock")
+st.title("🎯 10D Sniper Core V4.3.1 — Self-Learning & Trailing Profit Lock")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -517,10 +525,16 @@ active_conf_threshold = st.session_state.memory_data.get("auto_conf_threshold", 
 
 cst, token, session_info = get_capital_session()
 if not cst:
-    st.error("❌ تعذر الاتصال بحساب Capital.com Demo. تأكد من المفاتيح في Secrets.")
-    st.stop()
+    st.warning("⏳ انقطع الاتصال مؤقتاً بـ Capital.com — جاري إعادة المحاولة تلقائياً...")
+    time.sleep(5)
+    st.rerun()
 
 positions_data = capital_request("GET", "/positions", cst, token)
+if positions_data is None:
+    cst, token, _ = get_capital_session(force_refresh=True)
+    if cst:
+        positions_data = capital_request("GET", "/positions", cst, token)
+
 open_positions = positions_data.get("positions", []) if positions_data else []
 open_epics = {p["market"]["epic"] for p in open_positions}
 
@@ -647,7 +661,7 @@ with tab3:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.1. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": "audio/wav", "data": audio_value.getvalue()}
                         ])
                         ans = response.text
