@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.4 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.5 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -45,7 +45,7 @@ DEFAULT_WEIGHTS = {
 }
 
 # ==========================================
-# Helper: اختيار موديل Gemini شغال بسرعة وتخزينه في الكاش
+# Helper: اختيار أسرع موديل Gemini ثابت وتخزينه في الكاش
 # ==========================================
 @st.cache_data(ttl=3600)
 def get_available_gemini_models(api_key):
@@ -69,8 +69,10 @@ def get_available_gemini_models(api_key):
                 return 1
             if "2.5-flash" in n:
                 return 2
-            if "flash" in n:
+            if "flash" in n and "latest" not in n:
                 return 3
+            if "flash-latest" in n:
+                return 5
             return 4
         return sorted(models, key=score)
     except Exception:
@@ -142,7 +144,7 @@ def save_github_memory(memory_data):
 
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3.4 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.5 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -174,7 +176,7 @@ def generate_ai_lesson(trade_record):
     for m in get_available_gemini_models(GEMINI_API_KEY)[:2]:
         try:
             model = genai.GenerativeModel(m)
-            res = model.generate_content(prompt, request_options={"timeout": 15})
+            res = model.generate_content(prompt, request_options={"timeout": 30})
             return res.text.strip().replace("*", "").replace("#", "")
         except Exception:
             continue
@@ -489,7 +491,7 @@ def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data):
 
 
 # ==========================================
-# 10. المساعد الذكي (Gemini - سريع ومحدد بمهلة 15 ثانية)
+# 10. المساعد الذكي (Gemini - مهلة 45 ثانية)
 # ==========================================
 def ask_gemini_advisor(prompt_text, context_summary):
     if not GEMINI_API_KEY:
@@ -497,7 +499,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
     genai.configure(api_key=GEMINI_API_KEY)
     last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.4 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.5 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
     بيانات النظام والذاكرة والدروس المستفادة الحالية:
     {context_summary}
     
@@ -507,7 +509,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
     for m in get_available_gemini_models(GEMINI_API_KEY)[:3]:
         try:
             model = genai.GenerativeModel(m)
-            response = model.generate_content(full_prompt, request_options={"timeout": 15})
+            response = model.generate_content(full_prompt, request_options={"timeout": 45})
             return response.text, m
         except Exception as e:
             last_err = f"[{m}] {e}"
@@ -521,7 +523,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.4 — Self-Learning & Trailing Profit Lock")
+st.title("🎯 10D Sniper Core V4.3.5 — Self-Learning & Trailing Profit Lock")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -685,7 +687,7 @@ with tab3:
         if not GEMINI_API_KEY:
             st.error("⚠️ مفتاح GEMINI_API_KEY غير مضاف في Secrets.")
         else:
-            with st.spinner("🎧 القناص يسمعك (الرد خلال ثوانٍ)..."):
+            with st.spinner("🎧 القناص يسمعك ويحلل سؤالك..."):
                 genai.configure(api_key=GEMINI_API_KEY)
                 mime_t = getattr(audio_value, "type", None) or "audio/wav"
                 last_err = ""
@@ -693,9 +695,9 @@ with tab3:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.4. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.5. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": mime_t, "data": audio_value.getvalue()}
-                        ], request_options={"timeout": 15})
+                        ], request_options={"timeout": 45})
                         ans = response.text
                         used_model = m
                         break
