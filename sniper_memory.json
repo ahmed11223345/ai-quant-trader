@@ -21,17 +21,17 @@
       "opened_at": "2026-12-16T23:57:18.380355+00:00"
     },
     "US100": {
-      "direction": "BUY",
-      "confidence": 85.0,
-      "entry_price": 26308.4,
+      "direction": "SELL",
+      "confidence": 88.0,
+      "entry_price": 26285.4,
       "active_factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
-        "rsi_momentum": 0.0,
-        "rvol_liquidity": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
         "atr_volatility": 1.0
       },
-      "opened_at": "2026-12-16T23:34:38.269082+00:00"
+      "opened_at": "2026-12-17T00:06:28.902509+00:00"
     },
     "EURUSD": {
       "direction": "BUY",
@@ -48,5 +48,5 @@
     }
   },
   "closed_trades": [],
-  "last_updated": "2026-12-16T23:57:18.380417+00:00"
+  "last_updated": "2026-12-17T00:06:28.902582+00:00"
 }
