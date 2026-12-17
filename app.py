@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.5 | Self-Learning & Profit Lock", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V4.3.6 | Synced & Self-Learning", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -144,7 +144,7 @@ def save_github_memory(memory_data):
 
     current_sha = get_github_sha()
     body = {
-        "message": f"🧠 Sniper V4.3.5 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+        "message": f"🧠 Sniper V4.3.6 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
         "content": encoded_content
     }
     if current_sha:
@@ -411,10 +411,10 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
 
 
 # ==========================================
-# 8. مزامنة الصفقات المغلقة والتعلم
+# 8. مزامنة الصفقات المغلقة والتعلم (Fixed Filter)
 # ==========================================
 def sync_closed_trades_and_learn(cst, token, memory_data):
-    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 172800})
+    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 604800})
     if not tx_data or "transactions" not in tx_data:
         return memory_data, False
 
@@ -422,35 +422,38 @@ def sync_closed_trades_and_learn(cst, token, memory_data):
     updated = False
 
     for tx in tx_data["transactions"]:
-        tx_type = tx.get("transactionType", "")
+        tx_type = str(tx.get("transactionType", "")).upper()
         ref = tx.get("reference") or tx.get("dealId")
-        if tx_type == "TRADE" and ref and ref not in recorded_refs:
-            try:
-                pnl = float(tx.get("size", 0.0))
-            except Exception:
-                pnl = 0.0
+        # تجاهل الإيداع والسحب فقط، وقبول أي معاملة تداول/ربح/خسارة
+        if tx_type in ["DEPOSIT", "WITHDRAWAL"] or not ref or ref in recorded_refs:
+            continue
 
-            epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
-            signal_info = memory_data.get("open_signals", {}).pop(epic, None)
-            active_factors = signal_info.get("active_factors", {k: 1.0 for k in DEFAULT_WEIGHTS}) if signal_info else {k: 1.0 for k in DEFAULT_WEIGHTS}
-            exit_reason = signal_info.get("exit_reason", "TP / SL / Manual") if signal_info else "TP / SL / Manual"
+        try:
+            pnl = float(tx.get("size", 0.0))
+        except Exception:
+            pnl = 0.0
 
-            trade_record = {
-                "reference": ref,
-                "epic": epic,
-                "direction": signal_info.get("direction", "N/A") if signal_info else "N/A",
-                "confidence": signal_info.get("confidence", 0) if signal_info else 0,
-                "pnl": round(pnl, 2),
-                "result": "WIN" if pnl > 0 else "LOSS",
-                "exit_reason": exit_reason,
-                "closed_at": tx.get("dateUtc", datetime.now(timezone.utc).isoformat()),
-                "factors": active_factors
-            }
+        epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
+        signal_info = memory_data.get("open_signals", {}).pop(epic, None)
+        active_factors = signal_info.get("active_factors", {k: 1.0 for k in DEFAULT_WEIGHTS}) if signal_info else {k: 1.0 for k in DEFAULT_WEIGHTS}
+        exit_reason = signal_info.get("exit_reason", tx_type) if signal_info else tx_type
 
-            memory_data["closed_trades"].append(trade_record)
-            memory_data = update_learning_from_trade(memory_data, trade_record)
-            recorded_refs.add(ref)
-            updated = True
+        trade_record = {
+            "reference": ref,
+            "epic": epic,
+            "direction": signal_info.get("direction", "N/A") if signal_info else "N/A",
+            "confidence": signal_info.get("confidence", 0) if signal_info else 0,
+            "pnl": round(pnl, 2),
+            "result": "WIN" if pnl > 0 else "LOSS",
+            "exit_reason": exit_reason,
+            "closed_at": tx.get("dateUtc", datetime.now(timezone.utc).isoformat()),
+            "factors": active_factors
+        }
+
+        memory_data["closed_trades"].append(trade_record)
+        memory_data = update_learning_from_trade(memory_data, trade_record)
+        recorded_refs.add(ref)
+        updated = True
 
     return memory_data, updated
 
@@ -499,12 +502,12 @@ def ask_gemini_advisor(prompt_text, context_summary):
     genai.configure(api_key=GEMINI_API_KEY)
     last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.5 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
-    بيانات النظام والذاكرة والدروس المستفادة الحالية:
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.6 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    بيانات النظام الحالية (تتضمن الصفقات المفتوحة الآن والرصيد والذاكرة والدروس):
     {context_summary}
     
     سؤال المستخدم: {prompt_text}
-    أجب باحترافية ووضوح واختصار باللغة العربية بدون رموز ماركداون.
+    أجب بدقة بناءً على البيانات أعلاه وباختصار باللغة العربية بدون رموز ماركداون.
     """
     for m in get_available_gemini_models(GEMINI_API_KEY)[:3]:
         try:
@@ -523,7 +526,7 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.5 — Self-Learning & Trailing Profit Lock")
+st.title("🎯 10D Sniper Core V4.3.6 — Synced & Self-Learning")
 
 with st.sidebar:
     st.header("⚙️ إعدادات القناص وحجز الأرباح")
@@ -605,6 +608,15 @@ col4.metric("🧠 الصفقات المتعلم منها", f"{len(st.session_sta
 
 tab1, tab2, tab3 = st.tabs(["📡 الرادار الحي والتداول", "🧠 الذاكرة والدروس المستفادة", "🎙️ المستشار الذكي"])
 
+peaks = st.session_state.memory_data.get("peak_pnls", {})
+open_pos_summary = [{
+    "الأصل": p["market"]["epic"],
+    "الاتجاه": p["position"]["direction"],
+    "الحجم": p["position"]["size"],
+    "الربح/الخسارة": round(float(p["position"]["upl"]), 2),
+    "أعلى ربح وصلته ($)": round(float(peaks.get(p["position"]["dealId"], 0.0)), 2)
+} for p in open_positions]
+
 with tab1:
     st.subheader("تحليل الأبعاد العشرة المباشر (10D Kalman Scan)")
     cols = st.columns(len(assets)) if assets else []
@@ -630,16 +642,8 @@ with tab1:
                         st.success(f"🎯 تم قنص صفقة {analysis['direction']} على {epic}!")
 
     st.subheader("📋 الصفقات المفتوحة (تحت حماية حجز الأرباح المتحرك)")
-    if open_positions:
-        peaks = st.session_state.memory_data.get("peak_pnls", {})
-        pos_list = [{
-            "الأصل": p["market"]["epic"],
-            "الاتجاه": p["position"]["direction"],
-            "الحجم": p["position"]["size"],
-            "الربح/الخسارة": round(float(p["position"]["upl"]), 2),
-            "أعلى ربح وصلته ($)": round(float(peaks.get(p["position"]["dealId"], 0.0)), 2)
-        } for p in open_positions]
-        st.dataframe(pd.DataFrame(pos_list), use_container_width=True)
+    if open_pos_summary:
+        st.dataframe(pd.DataFrame(open_pos_summary), use_container_width=True)
     else:
         st.info("لا توجد صفقات مفتوحة حالياً — القناص يراقب السوق بصمت.")
 
@@ -670,10 +674,13 @@ with tab3:
     st.subheader("🎙️ المستشار الذكي — تكلم مع القناص بالصوت والكتابة")
     ctx = json.dumps({
         "balance": balance,
+        "total_open_pnl": pnl_open,
+        "open_positions_count": len(open_pos_summary),
+        "open_positions": open_pos_summary,
         "auto_conf_threshold": active_conf_threshold,
         "weights": st.session_state.memory_data["weights"],
         "recent_lessons": st.session_state.memory_data.get("ai_lessons", [])[-5:],
-        "recent_trades": st.session_state.memory_data["closed_trades"][-5:]
+        "recent_closed_trades": st.session_state.memory_data["closed_trades"][-5:]
     }, ensure_ascii=False)
 
     audio_value = st.audio_input("🎤 اضغط للتحدث مع القناص مباشرة")
@@ -695,7 +702,7 @@ with tab3:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.5. بيانات الحساب والذاكرة: {ctx}. أجب باحترافية واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.6. بيانات الحساب والصفقات المفتوحة الآن والذاكرة: {ctx}. أجب بدقة واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": mime_t, "data": audio_value.getvalue()}
                         ], request_options={"timeout": 45})
                         ans = response.text
