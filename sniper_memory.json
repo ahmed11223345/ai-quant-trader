@@ -10,7 +10,7 @@
     "GOLD": {
       "direction": "SELL",
       "confidence": 88.0,
-      "entry_price": 3672.64,
+      "entry_price": 3670.855,
       "active_factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
@@ -18,7 +18,7 @@
         "rvol_liquidity": 0.4,
         "atr_volatility": 1.0
       },
-      "opened_at": "2026-12-17T11:16:26.996549+00:00"
+      "opened_at": "2026-12-17T15:46:54.166471+00:00"
     },
     "US100": {
       "direction": "BUY",
@@ -48,7 +48,7 @@
     }
   },
   "closed_trades": [],
-  "last_updated": "2026-12-17T15:39:40.710205+00:00",
+  "last_updated": "2026-12-17T15:46:54.166507+00:00",
   "auto_conf_threshold": 85.0,
   "peak_pnls": {},
   "ai_lessons": []
