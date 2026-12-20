@@ -475,7 +475,7 @@
       "pnl": 11.06,
       "result": "WIN",
       "exit_reason": "إغلاق يدوي / TP / SL",
-      "closed_at": "2026-12-20T16:35:15.395645+00:00",
+      "closed_at": "2026-12-20T16:35:21.547367+00:00",
       "factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
@@ -492,7 +492,7 @@
       "pnl": -0.19,
       "result": "LOSS",
       "exit_reason": "إغلاق يدوي / TP / SL",
-      "closed_at": "2026-12-20T16:35:15.673213+00:00",
+      "closed_at": "2026-12-20T16:35:21.654223+00:00",
       "factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
@@ -509,7 +509,7 @@
       "pnl": 6.88,
       "result": "WIN",
       "exit_reason": "إغلاق يدوي / TP / SL",
-      "closed_at": "2026-12-20T16:35:15.779125+00:00",
+      "closed_at": "2026-12-20T16:35:21.731772+00:00",
       "factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
@@ -519,7 +519,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-20T16:35:16.112449+00:00",
+  "last_updated": "2026-12-20T16:35:22.043760+00:00",
   "auto_conf_threshold": 88.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
