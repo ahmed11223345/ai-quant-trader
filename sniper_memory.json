@@ -8,9 +8,9 @@
   },
   "open_signals": {
     "US100": {
-      "direction": "BUY",
+      "direction": "SELL",
       "confidence": 89.9,
-      "entry_price": 28012.7,
+      "entry_price": 27991.05,
       "active_factors": {
         "kalman_trend": 1.0,
         "ema_alignment": 1.0,
@@ -18,8 +18,7 @@
         "rvol_liquidity": 0.4,
         "atr_volatility": 1.0
       },
-      "opened_at": "2026-12-21T10:07:44.416288+00:00",
-      "exit_reason": "انعكاس اتجاه مؤكد إلى SELL (ثقة 89.9%)"
+      "opened_at": "2026-12-21T10:58:56.920157+00:00"
     },
     "EURUSD": {
       "direction": "BUY",
@@ -564,7 +563,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-21T10:58:54.971870+00:00",
+  "last_updated": "2026-12-21T10:58:56.920179+00:00",
   "auto_conf_threshold": 89.5,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
