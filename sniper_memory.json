@@ -1,10 +1,10 @@
 {
   "weights": {
-    "kalman_trend": 26.23,
-    "ema_alignment": 20.98,
-    "rsi_momentum": 15.74,
-    "rvol_liquidity": 16.07,
-    "atr_volatility": 20.98
+    "kalman_trend": 25.87,
+    "ema_alignment": 20.69,
+    "rsi_momentum": 15.52,
+    "rvol_liquidity": 17.23,
+    "atr_volatility": 20.69
   },
   "open_signals": {
     "EURUSD": {
@@ -19,19 +19,6 @@
         "atr_volatility": 1.0
       },
       "opened_at": "2026-12-21T10:07:46.513296+00:00"
-    },
-    "US100": {
-      "direction": "BUY",
-      "confidence": 90.4,
-      "entry_price": 28021.7,
-      "active_factors": {
-        "kalman_trend": 1.0,
-        "ema_alignment": 1.0,
-        "rsi_momentum": 1.0,
-        "rvol_liquidity": 0.4,
-        "atr_volatility": 1.0
-      },
-      "opened_at": "2026-12-21T12:00:15.974361+00:00"
     },
     "GOLD": {
       "direction": "SELL",
@@ -625,10 +612,44 @@
         "rvol_liquidity": 1.0,
         "atr_volatility": 1.0
       }
+    },
+    {
+      "reference": "00000000-7c36-205f-04a5-23250055311e",
+      "epic": "US100",
+      "direction": "BUY",
+      "confidence": 90.4,
+      "pnl": -1.08,
+      "result": "LOSS",
+      "exit_reason": "إغلاق يدوي / TP / SL",
+      "closed_at": "2026-12-21T12:24:22.885294+00:00",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147755840471074",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -15.95,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-21T12:09:20.940",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
     }
   ],
-  "last_updated": "2026-12-21T12:24:21.658654+00:00",
-  "auto_conf_threshold": 90.0,
+  "last_updated": "2026-12-21T12:24:23.671040+00:00",
+  "auto_conf_threshold": 93.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
     "00000000-7bbe-8d67-04a5-23250055311e": 2.208,
@@ -650,19 +671,13 @@
       "epic": "EURUSD",
       "direction": "BUY",
       "size": 9600,
-      "last_upl": 10.08
+      "last_upl": 9.41
     },
     "00000000-7c36-203a-04a5-23250055311e": {
       "epic": "GOLD",
       "direction": "SELL",
       "size": 2.78,
-      "last_upl": -1.08
-    },
-    "00000000-7c36-205f-04a5-23250055311e": {
-      "epic": "US100",
-      "direction": "BUY",
-      "size": 0.36,
-      "last_upl": -1.08
+      "last_upl": 8.01
     }
   }
 }
