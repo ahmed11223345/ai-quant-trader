@@ -32,6 +32,19 @@
         "atr_volatility": 1.0
       },
       "opened_at": "2026-12-21T11:22:26.299128+00:00"
+    },
+    "GOLD": {
+      "direction": "SELL",
+      "confidence": 90.4,
+      "entry_price": 3643.005,
+      "active_factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      },
+      "opened_at": "2026-12-21T12:00:14.499868+00:00"
     }
   },
   "closed_trades": [
@@ -614,7 +627,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-21T12:00:12.485436+00:00",
+  "last_updated": "2026-12-21T12:00:14.499884+00:00",
   "auto_conf_threshold": 90.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
