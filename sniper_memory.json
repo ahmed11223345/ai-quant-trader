@@ -545,10 +545,27 @@
         "rvol_liquidity": 0.4,
         "atr_volatility": 1.0
       }
+    },
+    {
+      "reference": "147751407065142",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -9.62,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-21T10:58:52.573",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
     }
   ],
-  "last_updated": "2026-12-21T10:58:52.501379+00:00",
-  "auto_conf_threshold": 88.0,
+  "last_updated": "2026-12-21T10:58:54.971870+00:00",
+  "auto_conf_threshold": 89.5,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
     "00000000-7bbe-8d67-04a5-23250055311e": 2.208,
@@ -564,5 +581,12 @@
     "00000000-7c35-72b2-04a5-23250055311e": 11.328
   },
   "ai_lessons": [],
-  "tracked_positions": {}
+  "tracked_positions": {
+    "00000000-7c35-72b2-04a5-23250055311e": {
+      "epic": "EURUSD",
+      "direction": "BUY",
+      "size": 9600,
+      "last_upl": 10.56
+    }
+  }
 }
