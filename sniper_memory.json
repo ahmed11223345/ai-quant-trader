@@ -1,39 +1,12 @@
 {
   "weights": {
-    "kalman_trend": 26.13,
-    "ema_alignment": 20.89,
-    "rsi_momentum": 15.67,
-    "rvol_liquidity": 16.43,
-    "atr_volatility": 20.89
+    "kalman_trend": 26.62,
+    "ema_alignment": 21.27,
+    "rsi_momentum": 15.96,
+    "rvol_liquidity": 14.88,
+    "atr_volatility": 21.27
   },
-  "open_signals": {
-    "EURUSD": {
-      "direction": "BUY",
-      "confidence": 89.9,
-      "entry_price": 1.0695,
-      "active_factors": {
-        "kalman_trend": 1.0,
-        "ema_alignment": 1.0,
-        "rsi_momentum": 1.0,
-        "rvol_liquidity": 0.4,
-        "atr_volatility": 1.0
-      },
-      "opened_at": "2026-12-21T10:07:46.513296+00:00"
-    },
-    "GOLD": {
-      "direction": "SELL",
-      "confidence": 90.4,
-      "entry_price": 3643.005,
-      "active_factors": {
-        "kalman_trend": 1.0,
-        "ema_alignment": 1.0,
-        "rsi_momentum": 1.0,
-        "rvol_liquidity": 0.4,
-        "atr_volatility": 1.0
-      },
-      "opened_at": "2026-12-21T12:00:14.499868+00:00"
-    }
-  },
+  "open_signals": {},
   "closed_trades": [
     {
       "reference": "147408909641373",
@@ -680,10 +653,78 @@
         "rvol_liquidity": 1.0,
         "atr_volatility": 1.0
       }
+    },
+    {
+      "reference": "00000000-7c35-72b2-04a5-23250055311e",
+      "epic": "EURUSD",
+      "direction": "BUY",
+      "confidence": 89.9,
+      "pnl": 10.94,
+      "result": "WIN",
+      "exit_reason": "إغلاق يدوي / TP / SL",
+      "closed_at": "2026-12-21T12:47:02.446515+00:00",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "00000000-7c36-203a-04a5-23250055311e",
+      "epic": "GOLD",
+      "direction": "SELL",
+      "confidence": 90.4,
+      "pnl": 16.24,
+      "result": "WIN",
+      "exit_reason": "إغلاق يدوي / TP / SL",
+      "closed_at": "2026-12-21T12:47:02.571389+00:00",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147758190345546",
+      "epic": "EURUSD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 11.71,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-21T12:46:41.693",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147758188248378",
+      "epic": "GOLD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 14.98,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-21T12:46:39.658",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
     }
   ],
-  "last_updated": "2026-12-21T12:41:12.318253+00:00",
-  "auto_conf_threshold": 92.0,
+  "last_updated": "2026-12-21T12:47:03.116341+00:00",
+  "auto_conf_threshold": 90.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
     "00000000-7bbe-8d67-04a5-23250055311e": 2.208,
@@ -701,18 +742,5 @@
     "00000000-7c36-538a-04a5-23250055311e": 8.028
   },
   "ai_lessons": [],
-  "tracked_positions": {
-    "00000000-7c35-72b2-04a5-23250055311e": {
-      "epic": "EURUSD",
-      "direction": "BUY",
-      "size": 9600,
-      "last_upl": 10.94
-    },
-    "00000000-7c36-203a-04a5-23250055311e": {
-      "epic": "GOLD",
-      "direction": "SELL",
-      "size": 2.78,
-      "last_upl": 16.24
-    }
-  }
+  "tracked_positions": {}
 }
