@@ -1,27 +1,12 @@
 {
   "weights": {
-    "kalman_trend": 25.93,
-    "ema_alignment": 20.71,
-    "rsi_momentum": 15.53,
-    "rvol_liquidity": 17.12,
-    "atr_volatility": 20.71
+    "kalman_trend": 26.19,
+    "ema_alignment": 20.91,
+    "rsi_momentum": 15.68,
+    "rvol_liquidity": 16.31,
+    "atr_volatility": 20.91
   },
-  "open_signals": {
-    "US100": {
-      "direction": "SELL",
-      "confidence": 91.1,
-      "entry_price": 27977.9,
-      "active_factors": {
-        "kalman_trend": 1.0,
-        "ema_alignment": 1.0,
-        "rsi_momentum": 1.0,
-        "rvol_liquidity": 0.4,
-        "atr_volatility": 1.0
-      },
-      "opened_at": "2026-12-21T13:07:35.207325+00:00",
-      "exit_reason": "حجز ربح متحرك! وصلت لأعلى ربح $15.40 وتراجعت إلى $7.32"
-    }
-  },
+  "open_signals": {},
   "closed_trades": [
     {
       "reference": "147408909641373",
@@ -838,10 +823,44 @@
         "rvol_liquidity": 1.0,
         "atr_volatility": 1.0
       }
+    },
+    {
+      "reference": "00000000-7c36-9a76-04a5-23250055311e",
+      "epic": "US100",
+      "direction": "SELL",
+      "confidence": 91.1,
+      "pnl": 10.68,
+      "result": "WIN",
+      "exit_reason": "حجز ربح متحرك! وصلت لأعلى ربح $15.40 وتراجعت إلى $7.32",
+      "closed_at": "2026-12-21T13:33:55.980970+00:00",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147761160984913",
+      "epic": "US100",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": 7.49,
+      "result": "WIN",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-21T13:33:54.639",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
     }
   ],
-  "last_updated": "2026-12-21T13:33:54.591656+00:00",
-  "auto_conf_threshold": 94.0,
+  "last_updated": "2026-12-21T13:33:56.723255+00:00",
+  "auto_conf_threshold": 93.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
     "00000000-7bbe-8d67-04a5-23250055311e": 2.208,
@@ -860,12 +879,5 @@
     "00000000-7c36-90f8-04a5-23250055311e": 0.1104
   },
   "ai_lessons": [],
-  "tracked_positions": {
-    "00000000-7c36-9a76-04a5-23250055311e": {
-      "epic": "US100",
-      "direction": "SELL",
-      "size": 0.35,
-      "last_upl": 10.68
-    }
-  }
+  "tracked_positions": {}
 }
