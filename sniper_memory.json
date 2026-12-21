@@ -1,26 +1,12 @@
 {
   "weights": {
-    "kalman_trend": 26.28,
-    "ema_alignment": 21.0,
-    "rsi_momentum": 15.75,
-    "rvol_liquidity": 15.97,
-    "atr_volatility": 21.0
+    "kalman_trend": 25.93,
+    "ema_alignment": 20.71,
+    "rsi_momentum": 15.53,
+    "rvol_liquidity": 17.12,
+    "atr_volatility": 20.71
   },
   "open_signals": {
-    "EURUSD": {
-      "direction": "BUY",
-      "confidence": 91.1,
-      "entry_price": 1.0708,
-      "active_factors": {
-        "kalman_trend": 1.0,
-        "ema_alignment": 1.0,
-        "rsi_momentum": 1.0,
-        "rvol_liquidity": 0.4,
-        "atr_volatility": 1.0
-      },
-      "opened_at": "2026-12-21T12:47:28.553573+00:00",
-      "exit_reason": "انعكاس اتجاه مؤكد إلى SELL (ثقة 90.4%)"
-    },
     "US100": {
       "direction": "SELL",
       "confidence": 91.1,
@@ -817,9 +803,43 @@
         "rvol_liquidity": 1.0,
         "atr_volatility": 1.0
       }
+    },
+    {
+      "reference": "00000000-7c36-7683-04a5-23250055311e",
+      "epic": "EURUSD",
+      "direction": "BUY",
+      "confidence": 91.1,
+      "pnl": -3.13,
+      "result": "LOSS",
+      "exit_reason": "انعكاس اتجاه مؤكد إلى SELL (ثقة 90.4%)",
+      "closed_at": "2026-12-21T13:33:29.929148+00:00",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 0.4,
+        "atr_volatility": 1.0
+      }
+    },
+    {
+      "reference": "147761133721437",
+      "epic": "EURUSD",
+      "direction": "N/A",
+      "confidence": 0,
+      "pnl": -5.99,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-21T13:33:28.267",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
     }
   ],
-  "last_updated": "2026-12-21T13:33:28.216434+00:00",
+  "last_updated": "2026-12-21T13:33:30.395309+00:00",
   "auto_conf_threshold": 94.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
@@ -841,17 +861,11 @@
   },
   "ai_lessons": [],
   "tracked_positions": {
-    "00000000-7c36-7683-04a5-23250055311e": {
-      "epic": "EURUSD",
-      "direction": "BUY",
-      "size": 9500,
-      "last_upl": -3.13
-    },
     "00000000-7c36-9a76-04a5-23250055311e": {
       "epic": "US100",
       "direction": "SELL",
       "size": 0.35,
-      "last_upl": 10.74
+      "last_upl": 10.68
     }
   }
 }
