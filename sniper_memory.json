@@ -1,6 +1,6 @@
 {
   "weights": {
-    "kalman_trend": 26.19,
+    "kalman_trend": 26.18,
     "ema_alignment": 20.91,
     "rsi_momentum": 15.68,
     "rvol_liquidity": 16.31,
@@ -19,19 +19,6 @@
         "atr_volatility": 1.0
       },
       "opened_at": "2026-12-23T12:09:08.473213+00:00"
-    },
-    "US100": {
-      "direction": "SELL",
-      "confidence": 100.0,
-      "entry_price": 27505.85,
-      "active_factors": {
-        "kalman_trend": 1.0,
-        "ema_alignment": 1.0,
-        "rsi_momentum": 1.0,
-        "rvol_liquidity": 1.0,
-        "atr_volatility": 1.0
-      },
-      "opened_at": "2026-12-23T12:09:56.865499+00:00"
     }
   },
   "closed_trades": [
@@ -884,10 +871,27 @@
         "rvol_liquidity": 1.0,
         "atr_volatility": 1.0
       }
+    },
+    {
+      "reference": "147937279786522",
+      "epic": "US100",
+      "direction": "SELL",
+      "confidence": 100.0,
+      "pnl": -15.16,
+      "result": "LOSS",
+      "exit_reason": "TRADE",
+      "closed_at": "2026-12-23T12:13:14.036",
+      "factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      }
     }
   ],
-  "last_updated": "2026-12-23T12:13:17.701085+00:00",
-  "auto_conf_threshold": 93.0,
+  "last_updated": "2026-12-23T12:13:19.414874+00:00",
+  "auto_conf_threshold": 94.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
     "00000000-7bbe-8d67-04a5-23250055311e": 2.208,
@@ -909,5 +913,7 @@
   "ai_lessons": [],
   "tracked_positions": {},
   "be_moved": {},
-  "last_closed_by_epic": {}
+  "last_closed_by_epic": {
+    "US100": "2026-12-23T12:13:14.036"
+  }
 }
