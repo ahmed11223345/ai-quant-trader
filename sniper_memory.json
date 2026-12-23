@@ -19,6 +19,19 @@
         "atr_volatility": 1.0
       },
       "opened_at": "2026-12-23T12:09:08.473213+00:00"
+    },
+    "US100": {
+      "direction": "SELL",
+      "confidence": 100.0,
+      "entry_price": 27511.55,
+      "active_factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      },
+      "opened_at": "2026-12-23T12:34:58.360699+00:00"
     }
   },
   "closed_trades": [
@@ -890,7 +903,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-23T12:29:51.707682+00:00",
+  "last_updated": "2026-12-23T12:34:58.360713+00:00",
   "auto_conf_threshold": 94.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
