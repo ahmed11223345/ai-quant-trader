@@ -6,7 +6,21 @@
     "rvol_liquidity": 16.31,
     "atr_volatility": 20.91
   },
-  "open_signals": {},
+  "open_signals": {
+    "EURUSD": {
+      "direction": "SELL",
+      "confidence": 100.0,
+      "entry_price": 1.0675,
+      "active_factors": {
+        "kalman_trend": 1.0,
+        "ema_alignment": 1.0,
+        "rsi_momentum": 1.0,
+        "rvol_liquidity": 1.0,
+        "atr_volatility": 1.0
+      },
+      "opened_at": "2026-12-23T13:32:56.450679+00:00"
+    }
+  },
   "closed_trades": [
     {
       "reference": "147408909641373",
@@ -910,7 +924,7 @@
       }
     }
   ],
-  "last_updated": "2026-12-23T13:32:30.963174+00:00",
+  "last_updated": "2026-12-23T13:32:56.450696+00:00",
   "auto_conf_threshold": 94.0,
   "peak_pnls": {
     "00000000-7bbe-983a-04a5-23250055311e": 0.4788,
