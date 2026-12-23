@@ -13,7 +13,7 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V4.3.7 | Synced & Self-Learning", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V5.0 | Self-Healing & Server SL/TP", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
@@ -79,7 +79,7 @@ def get_available_gemini_models(api_key):
         return ["gemini-2.5-flash", "gemini-2.0-flash"]
 
 # ==========================================
-# 3. محرك الذاكرة الدائمة (GitHub - Fixed 409 Conflict)
+# 3. محرك الذاكرة الدائمة (GitHub - Safe Self-Healing 409)
 # ==========================================
 def get_github_sha():
     if not GITHUB_TOKEN or not GITHUB_REPO:
@@ -100,8 +100,9 @@ def load_github_memory():
         "weights": DEFAULT_WEIGHTS.copy(),
         "auto_conf_threshold": 85.0,
         "peak_pnls": {},
+        "be_moved": {},
         "open_signals": {},
-        "tracked_positions": {},
+        "last_closed_by_epic": {},
         "closed_trades": [],
         "ai_lessons": [],
         "last_updated": datetime.now(timezone.utc).isoformat()
@@ -121,8 +122,9 @@ def load_github_memory():
                 data.setdefault("weights", {})[k] = data["weights"].get(k, v)
             data.setdefault("auto_conf_threshold", 85.0)
             data.setdefault("peak_pnls", {})
+            data.setdefault("be_moved", {})
             data.setdefault("open_signals", {})
-            data.setdefault("tracked_positions", {})
+            data.setdefault("last_closed_by_epic", {})
             data.setdefault("closed_trades", [])
             data.setdefault("ai_lessons", [])
             return data
@@ -144,22 +146,24 @@ def save_github_memory(memory_data):
         json.dumps(memory_data, indent=2, ensure_ascii=False).encode("utf-8")
     ).decode("utf-8")
 
-    current_sha = get_github_sha()
-    body = {
-        "message": f"🧠 Sniper V4.3.7 Self-Learning ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
-        "content": encoded_content
-    }
-    if current_sha:
-        body["sha"] = current_sha
-
-    try:
-        res = requests.put(url, headers=headers, json=body, timeout=12)
-        if res.status_code in [200, 201]:
-            return True
-        else:
-            st.sidebar.error(f"فشل حفظ الذاكرة ({res.status_code})")
-    except Exception as e:
-        st.sidebar.error(f"خطأ حفظ الذاكرة: {e}")
+    # محاولتان تلقائيتان لتفادي خطأ 409 Conflict
+    for attempt in range(2):
+        current_sha = get_github_sha()
+        body = {
+            "message": f"🧠 Sniper V5.0 Sync ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+            "content": encoded_content
+        }
+        if current_sha:
+            body["sha"] = current_sha
+        try:
+            res = requests.put(url, headers=headers, json=body, timeout=12)
+            if res.status_code in [200, 201]:
+                return True
+            elif res.status_code == 409 and attempt == 0:
+                time.sleep(0.8)
+                continue
+        except Exception:
+            time.sleep(0.8)
     return False
 
 
@@ -224,7 +228,7 @@ def update_learning_from_trade(memory_data, trade_record):
 
 
 # ==========================================
-# 5. الاتصال بمنصة Capital.com (مع تثبيت الجلسة)
+# 5. الاتصال بمنصة Capital.com (مع إصلاح ذاتي للجلسة)
 # ==========================================
 def get_capital_session(force_refresh=False):
     if not force_refresh and st.session_state.get("cap_cst") and st.session_state.get("cap_token"):
@@ -233,7 +237,7 @@ def get_capital_session(force_refresh=False):
     url = f"{BASE_URL}/session"
     headers = {"X-CAP-API-KEY": CAPITAL_API_KEY, "Content-Type": "application/json"}
     payload = {"identifier": CAPITAL_IDENTIFIER, "password": CAPITAL_PASSWORD, "encryptedPassword": False}
-    for _ in range(2):
+    for _ in range(3):
         try:
             res = requests.post(url, headers=headers, json=payload, timeout=12)
             if res.status_code == 200:
@@ -243,7 +247,7 @@ def get_capital_session(force_refresh=False):
                 st.session_state.cap_token = token
                 return cst, token, res.json()
         except Exception:
-            time.sleep(1)
+            time.sleep(1.5)
     return None, None, None
 
 
@@ -257,6 +261,14 @@ def capital_request(method, endpoint, cst, token, params=None, json_data=None):
     except Exception:
         pass
     return None
+
+
+def update_position_sl_tp(cst, token, deal_id, stop_level, profit_level=None):
+    payload = {"stopLevel": round(stop_level, 4)}
+    if profit_level is not None:
+        payload["profitLevel"] = round(profit_level, 4)
+    res = capital_request("PUT", f"/positions/{deal_id}", cst, token, json_data=payload)
+    return res is not None
 
 
 def close_position_now(cst, token, deal_id):
@@ -283,83 +295,90 @@ def kalman_filter(series, process_variance=1e-5, measurement_variance=1e-2):
 
 
 def analyze_asset(epic, cst, token, weights):
-    data = capital_request("GET", f"/prices/{epic}", cst, token, params={"resolution": "MINUTE_5", "max": 60})
-    if not data or "prices" not in data or len(data["prices"]) < 30:
+    try:
+        data = capital_request("GET", f"/prices/{epic}", cst, token, params={"resolution": "MINUTE_5", "max": 60})
+        if not data or "prices" not in data or len(data["prices"]) < 30:
+            return None
+
+        prices = data["prices"]
+        df = pd.DataFrame([{
+            "close": (p["closePrice"]["bid"] + p["closePrice"]["ask"]) / 2,
+            "high": (p["highPrice"]["bid"] + p["highPrice"]["ask"]) / 2,
+            "low": (p["lowPrice"]["bid"] + p["lowPrice"]["ask"]) / 2,
+            "volume": p.get("lastTradedVolume", 1)
+        } for p in prices])
+
+        close = df["close"].values
+        df["kalman"] = kalman_filter(close)
+        df["ema9"] = df["close"].ewm(span=9).mean()
+        df["ema21"] = df["close"].ewm(span=21).mean()
+
+        delta = df["close"].diff()
+        gain = delta.clip(lower=0).rolling(14).mean()
+        loss = (-delta.clip(upper=0)).rolling(14).mean()
+        rs = gain / (loss + 1e-9)
+        df["rsi"] = 100 - (100 / (1 + rs))
+
+        df["rvol"] = df["volume"] / (df["volume"].rolling(20).mean() + 1e-9)
+        tr = np.maximum(df["high"] - df["low"], np.abs(df["high"] - df["close"].shift(1)))
+        df["atr"] = tr.rolling(14).mean()
+
+        last = df.iloc[-1]
+        prev = df.iloc[-2]
+
+        bull_factors = {
+            "kalman_trend": 1.0 if last["close"] > last["kalman"] and last["kalman"] > prev["kalman"] else 0.0,
+            "ema_alignment": 1.0 if last["ema9"] > last["ema21"] else 0.0,
+            "rsi_momentum": 1.0 if 52 <= last["rsi"] <= 72 else 0.0,
+            "rvol_liquidity": 1.0 if last["rvol"] >= 1.1 else 0.4,
+            "atr_volatility": 1.0 if last["atr"] > 0 else 0.0
+        }
+
+        bear_factors = {
+            "kalman_trend": 1.0 if last["close"] < last["kalman"] and last["kalman"] < prev["kalman"] else 0.0,
+            "ema_alignment": 1.0 if last["ema9"] < last["ema21"] else 0.0,
+            "rsi_momentum": 1.0 if 28 <= last["rsi"] <= 48 else 0.0,
+            "rvol_liquidity": 1.0 if last["rvol"] >= 1.1 else 0.4,
+            "atr_volatility": 1.0 if last["atr"] > 0 else 0.0
+        }
+
+        bull_score = sum(bull_factors[k] * weights[k] for k in weights)
+        bear_score = sum(bear_factors[k] * weights[k] for k in weights)
+
+        if bull_score >= bear_score:
+            direction = "BUY"
+            confidence = round(bull_score, 1)
+            active_factors = bull_factors
+        else:
+            direction = "SELL"
+            confidence = round(bear_score, 1)
+            active_factors = bear_factors
+
+        return {
+            "epic": epic,
+            "price": round(last["close"], 4),
+            "kalman": round(last["kalman"], 4),
+            "direction": direction,
+            "confidence": confidence,
+            "atr": round(last["atr"], 4),
+            "rsi": round(last["rsi"], 1),
+            "rvol": round(last["rvol"], 2),
+            "active_factors": active_factors
+        }
+    except Exception:
         return None
 
-    prices = data["prices"]
-    df = pd.DataFrame([{
-        "close": (p["closePrice"]["bid"] + p["closePrice"]["ask"]) / 2,
-        "high": (p["highPrice"]["bid"] + p["highPrice"]["ask"]) / 2,
-        "low": (p["lowPrice"]["bid"] + p["lowPrice"]["ask"]) / 2,
-        "volume": p.get("lastTradedVolume", 1)
-    } for p in prices])
-
-    close = df["close"].values
-    df["kalman"] = kalman_filter(close)
-    df["ema9"] = df["close"].ewm(span=9).mean()
-    df["ema21"] = df["close"].ewm(span=21).mean()
-
-    delta = df["close"].diff()
-    gain = delta.clip(lower=0).rolling(14).mean()
-    loss = (-delta.clip(upper=0)).rolling(14).mean()
-    rs = gain / (loss + 1e-9)
-    df["rsi"] = 100 - (100 / (1 + rs))
-
-    df["rvol"] = df["volume"] / (df["volume"].rolling(20).mean() + 1e-9)
-    tr = np.maximum(df["high"] - df["low"], np.abs(df["high"] - df["close"].shift(1)))
-    df["atr"] = tr.rolling(14).mean()
-
-    last = df.iloc[-1]
-    prev = df.iloc[-2]
-
-    bull_factors = {
-        "kalman_trend": 1.0 if last["close"] > last["kalman"] and last["kalman"] > prev["kalman"] else 0.0,
-        "ema_alignment": 1.0 if last["ema9"] > last["ema21"] else 0.0,
-        "rsi_momentum": 1.0 if 52 <= last["rsi"] <= 72 else 0.0,
-        "rvol_liquidity": 1.0 if last["rvol"] >= 1.1 else 0.4,
-        "atr_volatility": 1.0 if last["atr"] > 0 else 0.0
-    }
-
-    bear_factors = {
-        "kalman_trend": 1.0 if last["close"] < last["kalman"] and last["kalman"] < prev["kalman"] else 0.0,
-        "ema_alignment": 1.0 if last["ema9"] < last["ema21"] else 0.0,
-        "rsi_momentum": 1.0 if 28 <= last["rsi"] <= 48 else 0.0,
-        "rvol_liquidity": 1.0 if last["rvol"] >= 1.1 else 0.4,
-        "atr_volatility": 1.0 if last["atr"] > 0 else 0.0
-    }
-
-    bull_score = sum(bull_factors[k] * weights[k] for k in weights)
-    bear_score = sum(bear_factors[k] * weights[k] for k in weights)
-
-    if bull_score >= bear_score:
-        direction = "BUY"
-        confidence = round(bull_score, 1)
-        active_factors = bull_factors
-    else:
-        direction = "SELL"
-        confidence = round(bear_score, 1)
-        active_factors = bear_factors
-
-    return {
-        "epic": epic,
-        "price": round(last["close"], 4),
-        "kalman": round(last["kalman"], 4),
-        "direction": direction,
-        "confidence": confidence,
-        "atr": round(last["atr"], 4),
-        "rsi": round(last["rsi"], 1),
-        "rvol": round(last["rvol"], 2),
-        "active_factors": active_factors
-    }
-
 
 # ==========================================
-# 7. حارس حجز الأرباح المتحرك والخروج التكيفي
+# 7. حارس تعديل SL/TP على السيرفر + حجز الربح المتحرك
 # ==========================================
-def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache, exit_conf_threshold, profit_lock_start, pullback_pct, memory_data):
+def run_adaptive_exit_and_server_protection(
+    cst, token, open_positions, analyses_cache, exit_conf_threshold,
+    be_trigger_usd, profit_lock_start, pullback_pct, memory_data
+):
     closed_alerts = []
     peak_pnls = memory_data.setdefault("peak_pnls", {})
+    be_moved = memory_data.setdefault("be_moved", {})
     mem_changed = False
 
     for pos_item in open_positions:
@@ -367,6 +386,9 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
         deal_id = pos_item["position"]["dealId"]
         pos_dir = pos_item["position"]["direction"]
         upl = float(pos_item["position"]["upl"])
+        entry_level = float(pos_item["position"].get("level", 0.0))
+        current_sl = pos_item["position"].get("stopLevel")
+        current_tp = pos_item["position"].get("profitLevel")
 
         prev_peak = float(peak_pnls.get(deal_id, 0.0))
         if upl > prev_peak:
@@ -374,36 +396,58 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
             prev_peak = upl
             mem_changed = True
 
-        reason = None
+        analysis = analyses_cache.get(epic) or analyze_asset(epic, cst, token, memory_data["weights"])
+        atr = analysis["atr"] if analysis else (entry_level * 0.001)
 
+        # (1) تعديل وقف الخسارة وجني الأرباح مباشرة على سيرفر Capital.com (Break-Even Plus)
+        if upl >= be_trigger_usd and not be_moved.get(deal_id, False) and entry_level > 0:
+            buffer = max(atr * 0.25, entry_level * 0.0002)
+            new_sl = (entry_level + buffer) if pos_dir == "BUY" else (entry_level - buffer)
+            # توسيع الهدف قليلاً لو الزخم قوي (RVOL >= 1.2)
+            new_tp = None
+            if analysis and analysis["rvol"] >= 1.2 and current_tp:
+                new_tp = (float(current_tp) + atr * 0.8) if pos_dir == "BUY" else (float(current_tp) - atr * 0.8)
+
+            # التأكد إن الوقف الجديد أفضل من الحالي
+            should_move = (
+                current_sl is None or
+                (pos_dir == "BUY" and new_sl > float(current_sl)) or
+                (pos_dir == "SELL" and new_sl < float(current_sl))
+            )
+            if should_move and update_position_sl_tp(cst, token, deal_id, new_sl, new_tp):
+                be_moved[deal_id] = True
+                mem_changed = True
+                closed_alerts.append(f"🔒 تم نقل وقف الخسارة لـ Break-Even+ على السيرفر لصفقة {epic} ({new_sl:.4f})")
+
+        # (2) حجز الأرباح المتحرك (لا يعمل قبل profit_lock_start لمنع القطع المبكر!)
+        reason = None
         if prev_peak >= profit_lock_start:
             allowed_floor = prev_peak * (1.0 - (pullback_pct / 100.0))
             if upl <= allowed_floor:
                 reason = f"حجز ربح متحرك! وصلت لأعلى ربح ${prev_peak:.2f} وتراجعت إلى ${upl:.2f}"
-            elif upl <= 0.5:
-                reason = f"حماية التعادل (Break-Even) بعد ربح سابق ${prev_peak:.2f}"
 
-        if not reason:
-            analysis = analyses_cache.get(epic) or analyze_asset(epic, cst, token, memory_data["weights"])
-            if analysis:
-                cur_dir = analysis["direction"]
-                cur_conf = analysis["confidence"]
-                rvol = analysis["rvol"]
-                price = analysis["price"]
-                kalman = analysis["kalman"]
+        # (3) خروج تكيفي عند انعكاس اتجاه مؤكد فقط
+        if not reason and analysis:
+            cur_dir = analysis["direction"]
+            cur_conf = analysis["confidence"]
+            rvol = analysis["rvol"]
+            price = analysis["price"]
+            kalman = analysis["kalman"]
 
-                if cur_dir != pos_dir and cur_conf >= exit_conf_threshold:
-                    reason = f"انعكاس اتجاه مؤكد إلى {cur_dir} (ثقة {cur_conf}%)"
-                elif rvol >= 2.2:
-                    if pos_dir == "BUY" and price < kalman:
-                        reason = f"صدمة سيولة/أخبار هابطة (RVOL={rvol}) وكسر كالمان"
-                    elif pos_dir == "SELL" and price > kalman:
-                        reason = f"صدمة سيولة/أخبار صاعدة (RVOL={rvol}) واختراق كالمان"
+            if cur_dir != pos_dir and cur_conf >= exit_conf_threshold:
+                reason = f"انعكاس اتجاه مؤكد إلى {cur_dir} (ثقة {cur_conf}%)"
+            elif rvol >= 2.5:
+                if pos_dir == "BUY" and price < kalman:
+                    reason = f"صدمة سيولة/أخبار هابطة (RVOL={rvol}) وكسر كالمان"
+                elif pos_dir == "SELL" and price > kalman:
+                    reason = f"صدمة سيولة/أخبار صاعدة (RVOL={rvol}) واختراق كالمان"
 
         if reason:
             if close_position_now(cst, token, deal_id):
                 memory_data.setdefault("open_signals", {}).setdefault(epic, {})["exit_reason"] = reason
                 peak_pnls.pop(deal_id, None)
+                be_moved.pop(deal_id, None)
+                memory_data.setdefault("last_closed_by_epic", {})[epic] = datetime.now(timezone.utc).isoformat()
                 mem_changed = True
                 closed_alerts.append(f"🛡️ أغلق البوت {epic} ({pos_dir}) | {reason} | PnL: ${upl:.2f}")
 
@@ -413,83 +457,67 @@ def run_adaptive_exit_and_profit_lock(cst, token, open_positions, analyses_cache
 
 
 # ==========================================
-# 8. مزامنة الصفقات المغلقة والتعلم (Instant + API)
+# 8. مزامنة الصفقات المغلقة (بدون تكرار + استثناء SWAP)
 # ==========================================
-def sync_closed_trades_and_learn(cst, token, open_positions, memory_data):
-    recorded_refs = {t.get("reference") for t in memory_data["closed_trades"]}
-    tracked = memory_data.setdefault("tracked_positions", {})
+def sync_closed_trades_from_api(cst, token, memory_data):
+    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 86400})
+    if not tx_data or "transactions" not in tx_data:
+        return memory_data, False
+
+    recorded_refs = {str(t.get("reference")) for t in memory_data["closed_trades"]}
     updated = False
 
-    # 1) تحديث قائمة الصفقات المفتوحة الحالية
-    current_ids = set()
-    for p in open_positions:
-        did = p["position"]["dealId"]
-        current_ids.add(did)
-        tracked[did] = {
-            "epic": p["market"]["epic"],
-            "direction": p["position"]["direction"],
-            "size": p["position"]["size"],
-            "last_upl": round(float(p["position"]["upl"]), 2)
-        }
-
-    # 2) أي صفقة كانت مفتوحة واختفت -> سجلها فوراً في الصندوق الأسود
-    closed_ids = [did for did in list(tracked.keys()) if did not in current_ids]
-    for did in closed_ids:
-        info = tracked.pop(did)
-        if did in recorded_refs:
+    for tx in tx_data["transactions"]:
+        tx_type = str(tx.get("transactionType", "")).upper()
+        ref = str(tx.get("reference") or tx.get("dealId") or "")
+        # قبول الصفقات الحقيقية TRADE فقط وتجاهل DEPOSIT / WITHDRAWAL / SWAP
+        if tx_type != "TRADE" or not ref or ref in recorded_refs:
             continue
-        epic = info.get("epic", "UNKNOWN")
-        pnl = float(info.get("last_upl", 0.0))
+
+        try:
+            pnl = float(tx.get("size", 0.0))
+        except Exception:
+            pnl = 0.0
+
+        epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
         signal_info = memory_data.get("open_signals", {}).pop(epic, None)
         active_factors = signal_info.get("active_factors", {k: 1.0 for k in DEFAULT_WEIGHTS}) if signal_info else {k: 1.0 for k in DEFAULT_WEIGHTS}
-        exit_reason = signal_info.get("exit_reason", "إغلاق يدوي / TP / SL") if signal_info else "إغلاق يدوي / TP / SL"
+        exit_reason = signal_info.get("exit_reason", "TRADE") if signal_info else "TRADE"
+        closed_at = tx.get("dateUtc", datetime.now(timezone.utc).isoformat())
 
         trade_record = {
-            "reference": did,
+            "reference": ref,
             "epic": epic,
-            "direction": info.get("direction", "N/A"),
+            "direction": signal_info.get("direction", "N/A") if signal_info else "N/A",
             "confidence": signal_info.get("confidence", 0) if signal_info else 0,
             "pnl": round(pnl, 2),
             "result": "WIN" if pnl > 0 else "LOSS",
             "exit_reason": exit_reason,
-            "closed_at": datetime.now(timezone.utc).isoformat(),
+            "closed_at": closed_at,
             "factors": active_factors
         }
+
         memory_data["closed_trades"].append(trade_record)
+        memory_data.setdefault("last_closed_by_epic", {})[epic] = closed_at
         memory_data = update_learning_from_trade(memory_data, trade_record)
-        recorded_refs.add(did)
+        recorded_refs.add(ref)
         updated = True
 
-    # 3) دعم إضافي من /history/transactions (آخر 24 ساعة)
-    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 86400})
-    if tx_data and "transactions" in tx_data:
-        for tx in tx_data["transactions"]:
-            tx_type = str(tx.get("transactionType", "")).upper()
-            ref = tx.get("reference") or tx.get("dealId")
-            if tx_type in ["DEPOSIT", "WITHDRAWAL"] or not ref or ref in recorded_refs:
-                continue
-            try:
-                pnl = float(tx.get("size", 0.0))
-            except Exception:
-                pnl = 0.0
-            epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
-            trade_record = {
-                "reference": ref,
-                "epic": epic,
-                "direction": "N/A",
-                "confidence": 0,
-                "pnl": round(pnl, 2),
-                "result": "WIN" if pnl > 0 else "LOSS",
-                "exit_reason": tx_type,
-                "closed_at": tx.get("dateUtc", datetime.now(timezone.utc).isoformat()),
-                "factors": {k: 1.0 for k in DEFAULT_WEIGHTS}
-            }
-            memory_data["closed_trades"].append(trade_record)
-            memory_data = update_learning_from_trade(memory_data, trade_record)
-            recorded_refs.add(ref)
-            updated = True
-
     return memory_data, updated
+
+
+def is_in_cooldown(epic, memory_data, cooldown_minutes):
+    last_ts = memory_data.get("last_closed_by_epic", {}).get(epic)
+    if not last_ts or cooldown_minutes <= 0:
+        return False
+    try:
+        dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        elapsed = (datetime.now(timezone.utc) - dt).total_seconds() / 60.0
+        return elapsed < cooldown_minutes
+    except Exception:
+        return False
 
 
 # ==========================================
@@ -499,7 +527,7 @@ def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data):
     epic = analysis["epic"]
     atr = max(analysis["atr"], analysis["price"] * 0.001)
     sl_dist = round(atr * 1.5, 4)
-    tp_dist = round(atr * 3.0, 4)
+    tp_dist = round(atr * 3.0, 4) # نسبة ربح/خسارة 1:2
 
     risk_amount = balance * (risk_pct / 100.0)
     size = max(0.1, round(risk_amount / max(sl_dist, 1e-4), 2))
@@ -536,10 +564,10 @@ def ask_gemini_advisor(prompt_text, context_summary):
     genai.configure(api_key=GEMINI_API_KEY)
     last_err = ""
     full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.7 المزود بحارس حجز الأرباح المتحرك والتعلم الذاتي.
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V5.0 المزود بتعديل SL/TP على السيرفر، فلتر التهدئة، والإصلاح الذاتي التشغيلي.
     بيانات النظام الحالية (تتضمن الصفقات المفتوحة الآن والرصيد والذاكرة والدروس):
     {context_summary}
-    
+
     سؤال المستخدم: {prompt_text}
     أجب بدقة بناءً على البيانات أعلاه وباختصار باللغة العربية بدون رموز ماركداون.
     """
@@ -560,26 +588,28 @@ def ask_gemini_advisor(prompt_text, context_summary):
 if "memory_data" not in st.session_state:
     st.session_state.memory_data = load_github_memory()
 
-st.title("🎯 10D Sniper Core V4.3.7 — Synced & Self-Learning")
+st.title("🎯 10D Sniper Core V5.0 — Server SL/TP & Self-Healing")
 
 with st.sidebar:
-    st.header("⚙️ إعدادات القناص وحجز الأرباح")
+    st.header("⚙️ إعدادات القناص (V5.0)")
     auto_trade = st.toggle("تفعيل التداول الآلي الذكي", value=True)
     use_auto_thresh = st.toggle("🧠 عتبة ثقة ذاتية الضبط (Auto-Calibrate)", value=True)
     manual_conf = st.slider("عتبة الثقة اليدوية (%)", 70, 95, 85)
-    
+    cooldown_minutes = st.slider("⏳ فترة التهدئة بعد إغلاق صفقة (دقيقة)", 0, 60, 20, 5)
+
     st.divider()
-    st.subheader("💰 حارس حجز الأرباح المتحرك")
-    profit_lock_start = st.number_input("ابدأ حماية الربح عند ($)", min_value=1.0, max_value=50.0, value=5.0, step=1.0)
-    pullback_pct = st.slider("اقفل لو نزل الربح من قمته بنسبة (%)", 15, 60, 35)
-    exit_conf_threshold = st.slider("عتبة ثقة الانعكاس للخروج المبكر (%)", 65, 90, 75)
-    
+    st.subheader("🔒 حماية الأرباح على سيرفر المنصة")
+    be_trigger_usd = st.number_input("نقل SL لـ Break-Even+ عند ربح ($)", min_value=5.0, max_value=50.0, value=12.0, step=1.0)
+    profit_lock_start = st.number_input("تفعيل حجز الربح المتحرك عند ($)", min_value=10.0, max_value=100.0, value=15.0, step=1.0)
+    pullback_pct = st.slider("اقفل لو نزل الربح من قمته بنسبة (%)", 15, 50, 30)
+    exit_conf_threshold = st.slider("عتبة ثقة الانعكاس للخروج المبكر (%)", 75, 95, 85)
+
     st.divider()
-    risk_per_trade = st.slider("نسبة المخاطرة لكل صفقة (%)", 0.5, 5.0, 1.5, 0.5)
+    risk_per_trade = st.slider("نسبة المخاطرة لكل صفقة (%)", 0.5, 3.0, 1.5, 0.5)
     assets = st.multiselect(
-        "الأصول المراقبة",
-        ["GOLD", "US100", "EURUSD", "BTCUSD", "OIL_CRUDE"],
-        default=["GOLD", "US100", "EURUSD"]
+        "الأصول المراقبة (موصى به: EURUSD و US100)",
+        ["EURUSD", "US100", "GOLD", "BTCUSD", "OIL_CRUDE"],
+        default=["EURUSD", "US100"]
     )
     st.divider()
     mem_status = "🟢 متصلة بـ GitHub" if GITHUB_TOKEN else "🔴 غير متصلة"
@@ -592,7 +622,7 @@ active_conf_threshold = st.session_state.memory_data.get("auto_conf_threshold", 
 
 cst, token, session_info = get_capital_session()
 if not cst:
-    st.warning("⏳ انقطع الاتصال مؤقتاً بـ Capital.com — جاري إعادة المحاولة تلقائياً...")
+    st.warning("⏳ انقطع الاتصال مؤقتاً بـ Capital.com — جاري إعادة المحاولة تلقائياً (Self-Healing)...")
     time.sleep(5)
     st.rerun()
 
@@ -612,9 +642,9 @@ for epic in assets:
         analyses_cache[epic] = res_a
 
 if open_positions:
-    exit_alerts = run_adaptive_exit_and_profit_lock(
+    exit_alerts = run_adaptive_exit_and_server_protection(
         cst, token, open_positions, analyses_cache, exit_conf_threshold,
-        profit_lock_start, pullback_pct, st.session_state.memory_data
+        be_trigger_usd, profit_lock_start, pullback_pct, st.session_state.memory_data
     )
     for alert in exit_alerts:
         st.warning(alert)
@@ -623,12 +653,12 @@ if open_positions:
         open_positions = positions_data.get("positions", []) if positions_data else []
         open_epics = {p["market"]["epic"] for p in open_positions}
 
-st.session_state.memory_data, learned = sync_closed_trades_and_learn(
-    cst, token, open_positions, st.session_state.memory_data
+st.session_state.memory_data, learned = sync_closed_trades_from_api(
+    cst, token, st.session_state.memory_data
 )
 if learned:
     if save_github_memory(st.session_state.memory_data):
-        st.toast("🧠 البوت سجل الصفقة المغلقة، حدث الأوزان، واستخلص درساً جديداً!", icon="🎯")
+        st.toast("🧠 تم تسجيل صفقة TRADE حقيقية (بدون تكرار) وتحديث الأوزان!", icon="🎯")
 
 accounts = capital_request("GET", "/accounts", cst, token)
 balance = accounts["accounts"][0]["balance"]["balance"] if accounts else 0.0
@@ -638,17 +668,19 @@ col1, col2, col3, col4 = st.columns(4)
 col1.metric("💰 رصيد الحساب", f"${balance:,.2f}")
 col2.metric("📈 الربح/الخسارة المفتوحة", f"${pnl_open:,.2f}")
 col3.metric("🎯 عتبة الثقة النشطة", f"{active_conf_threshold}%")
-col4.metric("🧠 الصفقات المتعلم منها", f"{len(st.session_state.memory_data['closed_trades'])}")
+col4.metric("🧠 الصفقات الحقيقية المسجلة", f"{len(st.session_state.memory_data['closed_trades'])}")
 
 tab1, tab2, tab3 = st.tabs(["📡 الرادار الحي والتداول", "🧠 الذاكرة والدروس المستفادة", "🎙️ المستشار الذكي"])
 
 peaks = st.session_state.memory_data.get("peak_pnls", {})
+be_moved_map = st.session_state.memory_data.get("be_moved", {})
 open_pos_summary = [{
     "الأصل": p["market"]["epic"],
     "الاتجاه": p["position"]["direction"],
     "الحجم": p["position"]["size"],
     "الربح/الخسارة": round(float(p["position"]["upl"]), 2),
-    "أعلى ربح وصلته ($)": round(float(peaks.get(p["position"]["dealId"], 0.0)), 2)
+    "أعلى ربح ($)": round(float(peaks.get(p["position"]["dealId"], 0.0)), 2),
+    "حماية السيرفر": "🔒 BE+" if be_moved_map.get(p["position"]["dealId"]) else "⏳"
 } for p in open_positions]
 
 with tab1:
@@ -657,25 +689,27 @@ with tab1:
     for idx, epic in enumerate(assets):
         analysis = analyses_cache.get(epic)
         if analysis:
+            in_cd = is_in_cooldown(epic, st.session_state.memory_data, cooldown_minutes)
             with cols[idx]:
-                color = "#00ff88" if analysis["confidence"] >= active_conf_threshold else "#8b949e"
+                color = "#00ff88" if (analysis["confidence"] >= active_conf_threshold and not in_cd) else "#8b949e"
+                cd_badge = "⏳ تهدئة" if in_cd else "🟢 جاهز"
                 st.markdown(f"""
                 <div class="sniper-card" style="border-left-color: {color};">
-                    <h4>{epic} — {analysis['direction']}</h4>
+                    <h4>{epic} — {analysis['direction']} ({cd_badge})</h4>
                     <p><b>السعر:</b> {analysis['price']}</p>
                     <p><b>نسبة الثقة:</b> {analysis['confidence']}%</p>
                     <p><b>RSI:</b> {analysis['rsi']} | <b>RVOL:</b> {analysis['rvol']}</p>
                 </div>
                 """, unsafe_allow_html=True)
 
-                if auto_trade and analysis["confidence"] >= active_conf_threshold and epic not in open_epics:
+                if auto_trade and not in_cd and analysis["confidence"] >= active_conf_threshold and epic not in open_epics:
                     ok, ref = execute_sniper_trade(
                         cst, token, analysis, risk_per_trade, balance, st.session_state.memory_data
                     )
                     if ok:
                         st.success(f"🎯 تم قنص صفقة {analysis['direction']} على {epic}!")
 
-    st.subheader("📋 الصفقات المفتوحة (تحت حماية حجز الأرباح المتحرك)")
+    st.subheader("📋 الصفقات المفتوحة (مع حالة حماية Break-Even على السيرفر)")
     if open_pos_summary:
         st.dataframe(pd.DataFrame(open_pos_summary), use_container_width=True)
     else:
@@ -697,7 +731,7 @@ with tab2:
     else:
         st.write("سيبدأ القناص بكتابة الدروس التي يتعلمها هنا مع أول صفقة مغلقة.")
 
-    st.subheader("📚 الصندوق الأسود — سجل الصفقات التاريخية المحفوظة")
+    st.subheader("📚 الصندوق الأسود — سجل الصفقات الحقيقية (بدون تكرار أو SWAP)")
     closed = st.session_state.memory_data["closed_trades"]
     if closed:
         st.dataframe(pd.DataFrame(closed), use_container_width=True)
@@ -712,6 +746,7 @@ with tab3:
         "open_positions_count": len(open_pos_summary),
         "open_positions": open_pos_summary,
         "auto_conf_threshold": active_conf_threshold,
+        "cooldown_minutes": cooldown_minutes,
         "weights": st.session_state.memory_data["weights"],
         "recent_lessons": st.session_state.memory_data.get("ai_lessons", [])[-5:],
         "recent_closed_trades": st.session_state.memory_data["closed_trades"][-5:]
@@ -736,7 +771,7 @@ with tab3:
                     try:
                         model = genai.GenerativeModel(m)
                         response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V4.3.7. بيانات الحساب والصفقات المفتوحة الآن والذاكرة: {ctx}. أجب بدقة واختصار باللغة العربية بدون ماركداون.",
+                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V5.0. بيانات الحساب والصفقات المفتوحة الآن والذاكرة: {ctx}. أجب بدقة واختصار باللغة العربية بدون ماركداون.",
                             {"mime_type": mime_t, "data": audio_value.getvalue()}
                         ], request_options={"timeout": 45})
                         ans = response.text
