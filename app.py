@@ -38,7 +38,7 @@ GITHUB_TOKEN = str(st.secrets.get("GITHUB_TOKEN", "")).strip()
 RAW_REPO = str(st.secrets.get("GITHUB_REPO", "ahmed11223345/ai-quant-trader"))
 GITHUB_REPO = "".join(c for c in RAW_REPO if c.isascii() and (c.isalnum() or c in "-_/")).strip("/")
 
-BASE_URL = "ht" + "tps://demo-api-capital.backend-capital.com/api/v1"
+BASE_URL = "https" + "://" + "demo-api-capital.backend-capital.com/api/v1"
 MEMORY_FILE_PATH = "sniper_memory.json"
 
 DEFAULT_WEIGHTS = {
@@ -93,7 +93,7 @@ def get_available_gemini_models(api_key):
 @st.cache_data(ttl=900)
 def fetch_rss_headlines(epic, max_items=6):
     query = NEWS_QUERIES.get(epic, f"{epic} market news")
-    url = "ht" + "tps://news.google.com/rss/search?q=" + requests.utils.quote(query) + "&hl=en-US&gl=US&ceid=US:en"
+    url = "https" + "://" + "news.google.com/rss/search?q=" + requests.utils.quote(query) + "&hl=en-US&gl=US&ceid=US:en"
     try:
         res = requests.get(url, timeout=8)
         if res.status_code != 200:
@@ -137,13 +137,17 @@ def analyze_news_sentiment(epic, api_key):
     return {"bias": "NEUTRAL", "score": 0, "summary": "تعذر تحليل الأخبار مؤقتاً — تم التخطي بأمان.", "headlines": headlines}
 
 # ==========================================
-# 3. الاتصال بـ GitHub (مضاد لتحويل الروابط)
+# 3. الاتصال بـ GitHub (نظيف تماماً لـ Python 3.14)
 # ==========================================
 def get_github_url():
     clean_repo = "".join(c for c in str(GITHUB_REPO) if c.isascii() and (c.isalnum() or c in "-_/")).strip("/")
-    return "ht" + "tps://[api.github.com/repos/](https://api.github.com/repos/)" + clean_repo + "/contents/" + MEMORY_FILE_PATH
+    return "https" + "://" + "[api.github.com/repos/](https://api.github.com/repos/)" + clean_repo + "/contents/" + MEMORY_FILE_PATH
+
+def sanitize_url(raw_url):
+    return "".join(c for c in str(raw_url) if c not in "[]() '\"`").strip()
 
 def github_http_request(method, url, body_dict=None, timeout=12):
+    clean_url = sanitize_url(url)
     headers = {
         "Authorization": f"token {GITHUB_TOKEN}",
         "Accept": "application/vnd.github.v3+json",
@@ -153,7 +157,7 @@ def github_http_request(method, url, body_dict=None, timeout=12):
     if body_dict is not None:
         data_bytes = json.dumps(body_dict).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
+    req = urllib.request.Request(clean_url, data=data_bytes, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
