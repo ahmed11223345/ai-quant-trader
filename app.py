@@ -93,7 +93,7 @@ def get_available_gemini_models(api_key):
 # ==========================================
 # 2.5 محرك الأخبار المعلنة وتحليل المعنويات (News & Sentiment Engine)
 # ==========================================
-@st.cache_data(ttl=900)  # تحديث كل 15 دقيقة تلقائياً
+@st.cache_data(ttl=900)
 def fetch_rss_headlines(epic, max_items=6):
     query = NEWS_QUERIES.get(epic, f"{epic} market news")
     url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-US&gl=US&ceid=US:en"
@@ -112,7 +112,7 @@ def fetch_rss_headlines(epic, max_items=6):
         return []
 
 
-@st.cache_data(ttl=900)  # تحليل معنويات كل أصل كل 15 دقيقة
+@st.cache_data(ttl=900)
 def analyze_news_sentiment(epic, api_key):
     headlines = fetch_rss_headlines(epic)
     if not headlines or not api_key:
@@ -502,4 +502,137 @@ def run_adaptive_exit_and_server_protection(
                     reason = f"صدمة سيولة/أخبار صاعدة (RVOL={rvol}) واختراق كالمان"
 
         if reason:
-            if close_position_now(cst, token
+            if close_position_now(cst, token, deal_id):
+                memory_data.setdefault("open_signals", {}).setdefault(epic, {})["exit_reason"] = reason
+                peak_pnls.pop(deal_id, None)
+                be_moved.pop(deal_id, None)
+                memory_data.setdefault("last_closed_by_epic", {})[epic] = datetime.now(timezone.utc).isoformat()
+                mem_changed = True
+                closed_alerts.append(f"🛡️ أغلق البوت {epic} ({pos_dir}) | {reason} | PnL: ${upl:.2f}")
+
+    if mem_changed:
+        save_github_memory(memory_data)
+    return closed_alerts
+
+
+# ==========================================
+# 8. مزامنة الصفقات المغلقة (بدون تكرار + استثناء SWAP)
+# ==========================================
+def sync_closed_trades_from_api(cst, token, memory_data):
+    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 86400})
+    if not tx_data or "transactions" not in tx_data:
+        return memory_data, False
+
+    recorded_refs = {str(t.get("reference")) for t in memory_data["closed_trades"]}
+    updated = False
+
+    for tx in tx_data["transactions"]:
+        tx_type = str(tx.get("transactionType", "")).upper()
+        ref = str(tx.get("reference") or tx.get("dealId") or "")
+        if tx_type != "TRADE" or not ref or ref in recorded_refs:
+            continue
+
+        try:
+            pnl = float(tx.get("size", 0.0))
+        except Exception:
+            pnl = 0.0
+
+        epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
+        signal_info = memory_data.get("open_signals", {}).pop(epic, None)
+        active_factors = signal_info.get("active_factors", {k: 1.0 for k in DEFAULT_WEIGHTS}) if signal_info else {k: 1.0 for k in DEFAULT_WEIGHTS}
+        exit_reason = signal_info.get("exit_reason", "TRADE") if signal_info else "TRADE"
+        closed_at = tx.get("dateUtc", datetime.now(timezone.utc).isoformat())
+
+        trade_record = {
+            "reference": ref,
+            "epic": epic,
+            "direction": signal_info.get("direction", "N/A") if signal_info else "N/A",
+            "confidence": signal_info.get("confidence", 0) if signal_info else 0,
+            "pnl": round(pnl, 2),
+            "result": "WIN" if pnl > 0 else "LOSS",
+            "exit_reason": exit_reason,
+            "closed_at": closed_at,
+            "factors": active_factors
+        }
+
+        memory_data["closed_trades"].append(trade_record)
+        memory_data.setdefault("last_closed_by_epic", {})[epic] = closed_at
+        memory_data = update_learning_from_trade(memory_data, trade_record)
+        recorded_refs.add(ref)
+        updated = True
+
+    return memory_data, updated
+
+
+def is_in_cooldown(epic, memory_data, cooldown_minutes):
+    last_ts = memory_data.get("last_closed_by_epic", {}).get(epic)
+    if not last_ts or cooldown_minutes <= 0:
+        return False
+    try:
+        dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        elapsed = (datetime.now(timezone.utc) - dt).total_seconds() / 60.0
+        return elapsed < cooldown_minutes
+    except Exception:
+        return False
+
+
+def is_news_aligned(direction, sentiment_info, min_block_score=30):
+    """يسمح بالدخول إذا لم تكن الأخبار القوية معاكسة لاتجاه الصفقة"""
+    bias = sentiment_info.get("bias", "NEUTRAL")
+    score = int(sentiment_info.get("score", 0))
+    if direction == "BUY" and bias == "BEARISH" and score <= -min_block_score:
+        return False
+    if direction == "SELL" and bias == "BULLISH" and score >= min_block_score:
+        return False
+    return True
+
+
+# ==========================================
+# 9. تنفيذ الصفقات وتسجيلها في الذاكرة
+# ==========================================
+def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data, sentiment_info):
+    epic = analysis["epic"]
+    atr = max(analysis["atr"], analysis["price"] * 0.001)
+    sl_dist = round(atr * 1.5, 4)
+    tp_dist = round(atr * 3.0, 4)
+
+    risk_amount = balance * (risk_pct / 100.0)
+    size = max(0.1, round(risk_amount / max(sl_dist, 1e-4), 2))
+
+    payload = {
+        "epic": epic,
+        "direction": analysis["direction"],
+        "size": size,
+        "guaranteedStop": False,
+        "stopDistance": sl_dist,
+        "profitDistance": tp_dist
+    }
+
+    res = capital_request("POST", "/positions", cst, token, json_data=payload)
+    if res and "dealReference" in res:
+        memory_data.setdefault("open_signals", {})[epic] = {
+            "direction": analysis["direction"],
+            "confidence": analysis["confidence"],
+            "entry_price": analysis["price"],
+            "news_bias": sentiment_info.get("bias", "NEUTRAL"),
+            "news_score": sentiment_info.get("score", 0),
+            "active_factors": analysis["active_factors"],
+            "opened_at": datetime.now(timezone.utc).isoformat()
+        }
+        save_github_memory(memory_data)
+        return True, res["dealReference"]
+    return False, None
+
+
+# ==========================================
+# 10. المساعد الذكي (Gemini - مهلة 45 ثانية)
+# ==========================================
+def ask_gemini_advisor(prompt_text, context_summary):
+    if not GEMINI_API_KEY:
+        return "⚠️ مفتاح Gemini غير مضاف في Secrets.", ""
+    genai.configure(api_key=GEMINI_API_KEY)
+    last_err = ""
+    full_prompt = f"""
+    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V5.1 المزود بفلتر الأخبار المعلنة وتحليل المعنويات، تعديل SL/TP على السيرفر، فلتر التهدئة، والإصلاح الذاتي
