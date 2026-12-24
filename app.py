@@ -6,6 +6,7 @@ import time
 import json
 import base64
 import io
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 import google.generativeai as genai
 from gtts import gTTS
@@ -13,13 +14,14 @@ from gtts import gTTS
 # ==========================================
 # 1. إعدادات الصفحة والواجهة
 # ==========================================
-st.set_page_config(page_title="10D Sniper Core V5.0 | Self-Healing & Server SL/TP", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="10D Sniper Core V5.1 | News Sentiment & Server SL/TP", page_icon="🎯", layout="wide")
 
 st.markdown("""
 <style>
     .main { background-color: #0e1117; color: #ffffff; }
     .stMetric { background-color: #161b22; padding: 15px; border-radius: 10px; border: 1px solid #30363d; }
     .sniper-card { background-color: #161b22; padding: 20px; border-radius: 12px; border-left: 5px solid #00ff88; margin-bottom: 15px; }
+    .news-card { background-color: #161b22; padding: 12px 16px; border-radius: 10px; border: 1px solid #30363d; margin-bottom: 8px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -42,6 +44,16 @@ DEFAULT_WEIGHTS = {
     "rsi_momentum": 15.0,
     "rvol_liquidity": 20.0,
     "atr_volatility": 20.0
+}
+
+NEWS_QUERIES = {
+    "EURUSD": "EUR USD forex federal reserve ECB news",
+    "GBPUSD": "GBP USD forex Bank of England news",
+    "US100": "Nasdaq 100 tech stocks US inflation Fed news",
+    "GOLD": "gold price XAU USD inflation Fed news",
+    "NVDA": "NVIDIA NVDA stock AI news",
+    "BTCUSD": "Bitcoin BTC crypto news",
+    "OIL_CRUDE": "crude oil WTI price OPEC news"
 }
 
 # ==========================================
@@ -79,12 +91,65 @@ def get_available_gemini_models(api_key):
         return ["gemini-2.5-flash", "gemini-2.0-flash"]
 
 # ==========================================
+# 2.5 محرك الأخبار المعلنة وتحليل المعنويات (News & Sentiment Engine)
+# ==========================================
+@st.cache_data(ttl=900)  # تحديث كل 15 دقيقة تلقائياً
+def fetch_rss_headlines(epic, max_items=6):
+    query = NEWS_QUERIES.get(epic, f"{epic} market news")
+    url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-US&gl=US&ceid=US:en"
+    try:
+        res = requests.get(url, timeout=8)
+        if res.status_code != 200:
+            return []
+        root = ET.fromstring(res.content)
+        titles = []
+        for item in root.findall("./channel/item")[:max_items]:
+            title_el = item.find("title")
+            if title_el is not None and title_el.text:
+                titles.append(title_el.text.strip())
+        return titles
+    except Exception:
+        return []
+
+
+@st.cache_data(ttl=900)  # تحليل معنويات كل أصل كل 15 دقيقة
+def analyze_news_sentiment(epic, api_key):
+    headlines = fetch_rss_headlines(epic)
+    if not headlines or not api_key:
+        return {"bias": "NEUTRAL", "score": 0, "summary": "لا توجد أخبار عاجلة كافية حالياً.", "headlines": headlines}
+
+    genai.configure(api_key=api_key)
+    prompt = f"""
+    أنت محلل أخبار اقتصادية وتداول كمي. هذه أحدث عناوين الأخبار الخاصة بالأصل {epic}:
+    {json.dumps(headlines, ensure_ascii=False)}
+
+    أرجع النتيجة بصيغة JSON فقط بدون أي كلام إضافي أو علامات ```:
+    {{"bias": "BULLISH" أو "BEARISH" أو "NEUTRAL", "score": رقم صحيح من -100 إلى 100 (الموجب للصعود والسالب للهبوط), "summary": "ملخص من جملة واحدة بالعربية"}}
+    """
+    for m in get_available_gemini_models(api_key)[:2]:
+        try:
+            model = genai.GenerativeModel(m)
+            res = model.generate_content(prompt, request_options={"timeout": 20})
+            raw = res.text.strip().replace("```json", "").replace("```", "").strip()
+            parsed = json.loads(raw)
+            return {
+                "bias": str(parsed.get("bias", "NEUTRAL")).upper(),
+                "score": int(parsed.get("score", 0)),
+                "summary": str(parsed.get("summary", "تحليل متعادل.")),
+                "headlines": headlines
+            }
+        except Exception:
+            continue
+    return {"bias": "NEUTRAL", "score": 0, "summary": "تعذر تحليل الأخبار مؤقتاً — تم التخطي بأمان.", "headlines": headlines}
+
+
+# ==========================================
 # 3. محرك الذاكرة الدائمة (GitHub - Safe Self-Healing 409)
 # ==========================================
 def get_github_sha():
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return None
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
+    url = f"[https://api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     try:
         res = requests.get(url, headers=headers, timeout=10)
@@ -110,7 +175,7 @@ def load_github_memory():
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return default_data
 
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
+    url = f"[https://api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     try:
         res = requests.get(url, headers=headers, timeout=10)
@@ -139,18 +204,17 @@ def load_github_memory():
 def save_github_memory(memory_data):
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return False
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
+    url = f"[https://api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     memory_data["last_updated"] = datetime.now(timezone.utc).isoformat()
     encoded_content = base64.b64encode(
         json.dumps(memory_data, indent=2, ensure_ascii=False).encode("utf-8")
     ).decode("utf-8")
 
-    # محاولتان تلقائيتان لتفادي خطأ 409 Conflict
     for attempt in range(2):
         current_sha = get_github_sha()
         body = {
-            "message": f"🧠 Sniper V5.0 Sync ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
+            "message": f"🧠 Sniper V5.1 Sync ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')})",
             "content": encoded_content
         }
         if current_sha:
@@ -399,16 +463,13 @@ def run_adaptive_exit_and_server_protection(
         analysis = analyses_cache.get(epic) or analyze_asset(epic, cst, token, memory_data["weights"])
         atr = analysis["atr"] if analysis else (entry_level * 0.001)
 
-        # (1) تعديل وقف الخسارة وجني الأرباح مباشرة على سيرفر Capital.com (Break-Even Plus)
         if upl >= be_trigger_usd and not be_moved.get(deal_id, False) and entry_level > 0:
             buffer = max(atr * 0.25, entry_level * 0.0002)
             new_sl = (entry_level + buffer) if pos_dir == "BUY" else (entry_level - buffer)
-            # توسيع الهدف قليلاً لو الزخم قوي (RVOL >= 1.2)
             new_tp = None
             if analysis and analysis["rvol"] >= 1.2 and current_tp:
                 new_tp = (float(current_tp) + atr * 0.8) if pos_dir == "BUY" else (float(current_tp) - atr * 0.8)
 
-            # التأكد إن الوقف الجديد أفضل من الحالي
             should_move = (
                 current_sl is None or
                 (pos_dir == "BUY" and new_sl > float(current_sl)) or
@@ -419,14 +480,12 @@ def run_adaptive_exit_and_server_protection(
                 mem_changed = True
                 closed_alerts.append(f"🔒 تم نقل وقف الخسارة لـ Break-Even+ على السيرفر لصفقة {epic} ({new_sl:.4f})")
 
-        # (2) حجز الأرباح المتحرك (لا يعمل قبل profit_lock_start لمنع القطع المبكر!)
         reason = None
         if prev_peak >= profit_lock_start:
             allowed_floor = prev_peak * (1.0 - (pullback_pct / 100.0))
             if upl <= allowed_floor:
                 reason = f"حجز ربح متحرك! وصلت لأعلى ربح ${prev_peak:.2f} وتراجعت إلى ${upl:.2f}"
 
-        # (3) خروج تكيفي عند انعكاس اتجاه مؤكد فقط
         if not reason and analysis:
             cur_dir = analysis["direction"]
             cur_conf = analysis["confidence"]
@@ -443,361 +502,4 @@ def run_adaptive_exit_and_server_protection(
                     reason = f"صدمة سيولة/أخبار صاعدة (RVOL={rvol}) واختراق كالمان"
 
         if reason:
-            if close_position_now(cst, token, deal_id):
-                memory_data.setdefault("open_signals", {}).setdefault(epic, {})["exit_reason"] = reason
-                peak_pnls.pop(deal_id, None)
-                be_moved.pop(deal_id, None)
-                memory_data.setdefault("last_closed_by_epic", {})[epic] = datetime.now(timezone.utc).isoformat()
-                mem_changed = True
-                closed_alerts.append(f"🛡️ أغلق البوت {epic} ({pos_dir}) | {reason} | PnL: ${upl:.2f}")
-
-    if mem_changed:
-        save_github_memory(memory_data)
-    return closed_alerts
-
-
-# ==========================================
-# 8. مزامنة الصفقات المغلقة (بدون تكرار + استثناء SWAP)
-# ==========================================
-def sync_closed_trades_from_api(cst, token, memory_data):
-    tx_data = capital_request("GET", "/history/transactions", cst, token, params={"lastPeriod": 86400})
-    if not tx_data or "transactions" not in tx_data:
-        return memory_data, False
-
-    recorded_refs = {str(t.get("reference")) for t in memory_data["closed_trades"]}
-    updated = False
-
-    for tx in tx_data["transactions"]:
-        tx_type = str(tx.get("transactionType", "")).upper()
-        ref = str(tx.get("reference") or tx.get("dealId") or "")
-        # قبول الصفقات الحقيقية TRADE فقط وتجاهل DEPOSIT / WITHDRAWAL / SWAP
-        if tx_type != "TRADE" or not ref or ref in recorded_refs:
-            continue
-
-        try:
-            pnl = float(tx.get("size", 0.0))
-        except Exception:
-            pnl = 0.0
-
-        epic = tx.get("instrumentName") or tx.get("epic") or "UNKNOWN"
-        signal_info = memory_data.get("open_signals", {}).pop(epic, None)
-        active_factors = signal_info.get("active_factors", {k: 1.0 for k in DEFAULT_WEIGHTS}) if signal_info else {k: 1.0 for k in DEFAULT_WEIGHTS}
-        exit_reason = signal_info.get("exit_reason", "TRADE") if signal_info else "TRADE"
-        closed_at = tx.get("dateUtc", datetime.now(timezone.utc).isoformat())
-
-        trade_record = {
-            "reference": ref,
-            "epic": epic,
-            "direction": signal_info.get("direction", "N/A") if signal_info else "N/A",
-            "confidence": signal_info.get("confidence", 0) if signal_info else 0,
-            "pnl": round(pnl, 2),
-            "result": "WIN" if pnl > 0 else "LOSS",
-            "exit_reason": exit_reason,
-            "closed_at": closed_at,
-            "factors": active_factors
-        }
-
-        memory_data["closed_trades"].append(trade_record)
-        memory_data.setdefault("last_closed_by_epic", {})[epic] = closed_at
-        memory_data = update_learning_from_trade(memory_data, trade_record)
-        recorded_refs.add(ref)
-        updated = True
-
-    return memory_data, updated
-
-
-def is_in_cooldown(epic, memory_data, cooldown_minutes):
-    last_ts = memory_data.get("last_closed_by_epic", {}).get(epic)
-    if not last_ts or cooldown_minutes <= 0:
-        return False
-    try:
-        dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        elapsed = (datetime.now(timezone.utc) - dt).total_seconds() / 60.0
-        return elapsed < cooldown_minutes
-    except Exception:
-        return False
-
-
-# ==========================================
-# 9. تنفيذ الصفقات وتسجيلها في الذاكرة
-# ==========================================
-def execute_sniper_trade(cst, token, analysis, risk_pct, balance, memory_data):
-    epic = analysis["epic"]
-    atr = max(analysis["atr"], analysis["price"] * 0.001)
-    sl_dist = round(atr * 1.5, 4)
-    tp_dist = round(atr * 3.0, 4) # نسبة ربح/خسارة 1:2
-
-    risk_amount = balance * (risk_pct / 100.0)
-    size = max(0.1, round(risk_amount / max(sl_dist, 1e-4), 2))
-
-    payload = {
-        "epic": epic,
-        "direction": analysis["direction"],
-        "size": size,
-        "guaranteedStop": False,
-        "stopDistance": sl_dist,
-        "profitDistance": tp_dist
-    }
-
-    res = capital_request("POST", "/positions", cst, token, json_data=payload)
-    if res and "dealReference" in res:
-        memory_data.setdefault("open_signals", {})[epic] = {
-            "direction": analysis["direction"],
-            "confidence": analysis["confidence"],
-            "entry_price": analysis["price"],
-            "active_factors": analysis["active_factors"],
-            "opened_at": datetime.now(timezone.utc).isoformat()
-        }
-        save_github_memory(memory_data)
-        return True, res["dealReference"]
-    return False, None
-
-
-# ==========================================
-# 10. المساعد الذكي (Gemini - مهلة 45 ثانية)
-# ==========================================
-def ask_gemini_advisor(prompt_text, context_summary):
-    if not GEMINI_API_KEY:
-        return "⚠️ مفتاح Gemini غير مضاف في Secrets.", ""
-    genai.configure(api_key=GEMINI_API_KEY)
-    last_err = ""
-    full_prompt = f"""
-    أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V5.0 المزود بتعديل SL/TP على السيرفر، فلتر التهدئة، والإصلاح الذاتي التشغيلي.
-    بيانات النظام الحالية (تتضمن الصفقات المفتوحة الآن والرصيد والذاكرة والدروس):
-    {context_summary}
-
-    سؤال المستخدم: {prompt_text}
-    أجب بدقة بناءً على البيانات أعلاه وباختصار باللغة العربية بدون رموز ماركداون.
-    """
-    for m in get_available_gemini_models(GEMINI_API_KEY)[:3]:
-        try:
-            model = genai.GenerativeModel(m)
-            response = model.generate_content(full_prompt, request_options={"timeout": 45})
-            return response.text, m
-        except Exception as e:
-            last_err = f"[{m}] {e}"
-            continue
-    return f"⚠️ تعذر الاتصال بنماذج Gemini: {last_err}", ""
-
-
-# ==========================================
-# 11. التشغيل الرئيسي ولوحة التحكم
-# ==========================================
-if "memory_data" not in st.session_state:
-    st.session_state.memory_data = load_github_memory()
-
-st.title("🎯 10D Sniper Core V5.0 — Server SL/TP & Self-Healing")
-
-with st.sidebar:
-    st.header("⚙️ إعدادات القناص (V5.0)")
-    auto_trade = st.toggle("تفعيل التداول الآلي الذكي", value=True)
-    use_auto_thresh = st.toggle("🧠 عتبة ثقة ذاتية الضبط (Auto-Calibrate)", value=True)
-    manual_conf = st.slider("عتبة الثقة اليدوية (%)", 70, 95, 85)
-    cooldown_minutes = st.slider("⏳ فترة التهدئة بعد إغلاق صفقة (دقيقة)", 0, 60, 20, 5)
-
-    st.divider()
-    st.subheader("🔒 حماية الأرباح على سيرفر المنصة")
-    be_trigger_usd = st.number_input("نقل SL لـ Break-Even+ عند ربح ($)", min_value=5.0, max_value=50.0, value=12.0, step=1.0)
-    profit_lock_start = st.number_input("تفعيل حجز الربح المتحرك عند ($)", min_value=10.0, max_value=100.0, value=15.0, step=1.0)
-    pullback_pct = st.slider("اقفل لو نزل الربح من قمته بنسبة (%)", 15, 50, 30)
-    exit_conf_threshold = st.slider("عتبة ثقة الانعكاس للخروج المبكر (%)", 75, 95, 85)
-
-    st.divider()
-    risk_per_trade = st.slider("نسبة المخاطرة لكل صفقة (%)", 0.5, 3.0, 1.5, 0.5)
-    assets = st.multiselect(
-        "الأصول المراقبة (موصى به: EURUSD و US100)",
-        ["EURUSD", "US100", "GOLD", "BTCUSD", "OIL_CRUDE"],
-        default=["EURUSD", "US100"]
-    )
-    st.divider()
-    mem_status = "🟢 متصلة بـ GitHub" if GITHUB_TOKEN else "🔴 غير متصلة"
-    st.write(f"**حالة الذاكرة الدائمة:** {mem_status}")
-    if st.button("🔄 مزامنة الذاكرة الآن"):
-        st.session_state.memory_data = load_github_memory()
-        st.success("تمت مزامنة الذاكرة بنجاح!")
-
-active_conf_threshold = st.session_state.memory_data.get("auto_conf_threshold", 85.0) if use_auto_thresh else manual_conf
-
-cst, token, session_info = get_capital_session()
-if not cst:
-    st.warning("⏳ انقطع الاتصال مؤقتاً بـ Capital.com — جاري إعادة المحاولة تلقائياً (Self-Healing)...")
-    time.sleep(5)
-    st.rerun()
-
-positions_data = capital_request("GET", "/positions", cst, token)
-if positions_data is None:
-    cst, token, _ = get_capital_session(force_refresh=True)
-    if cst:
-        positions_data = capital_request("GET", "/positions", cst, token)
-
-open_positions = positions_data.get("positions", []) if positions_data else []
-open_epics = {p["market"]["epic"] for p in open_positions}
-
-analyses_cache = {}
-for epic in assets:
-    res_a = analyze_asset(epic, cst, token, st.session_state.memory_data["weights"])
-    if res_a:
-        analyses_cache[epic] = res_a
-
-if open_positions:
-    exit_alerts = run_adaptive_exit_and_server_protection(
-        cst, token, open_positions, analyses_cache, exit_conf_threshold,
-        be_trigger_usd, profit_lock_start, pullback_pct, st.session_state.memory_data
-    )
-    for alert in exit_alerts:
-        st.warning(alert)
-    if exit_alerts:
-        positions_data = capital_request("GET", "/positions", cst, token)
-        open_positions = positions_data.get("positions", []) if positions_data else []
-        open_epics = {p["market"]["epic"] for p in open_positions}
-
-st.session_state.memory_data, learned = sync_closed_trades_from_api(
-    cst, token, st.session_state.memory_data
-)
-if learned:
-    if save_github_memory(st.session_state.memory_data):
-        st.toast("🧠 تم تسجيل صفقة TRADE حقيقية (بدون تكرار) وتحديث الأوزان!", icon="🎯")
-
-accounts = capital_request("GET", "/accounts", cst, token)
-balance = accounts["accounts"][0]["balance"]["balance"] if accounts else 0.0
-pnl_open = accounts["accounts"][0]["balance"]["profitLoss"] if accounts else 0.0
-
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("💰 رصيد الحساب", f"${balance:,.2f}")
-col2.metric("📈 الربح/الخسارة المفتوحة", f"${pnl_open:,.2f}")
-col3.metric("🎯 عتبة الثقة النشطة", f"{active_conf_threshold}%")
-col4.metric("🧠 الصفقات الحقيقية المسجلة", f"{len(st.session_state.memory_data['closed_trades'])}")
-
-tab1, tab2, tab3 = st.tabs(["📡 الرادار الحي والتداول", "🧠 الذاكرة والدروس المستفادة", "🎙️ المستشار الذكي"])
-
-peaks = st.session_state.memory_data.get("peak_pnls", {})
-be_moved_map = st.session_state.memory_data.get("be_moved", {})
-open_pos_summary = [{
-    "الأصل": p["market"]["epic"],
-    "الاتجاه": p["position"]["direction"],
-    "الحجم": p["position"]["size"],
-    "الربح/الخسارة": round(float(p["position"]["upl"]), 2),
-    "أعلى ربح ($)": round(float(peaks.get(p["position"]["dealId"], 0.0)), 2),
-    "حماية السيرفر": "🔒 BE+" if be_moved_map.get(p["position"]["dealId"]) else "⏳"
-} for p in open_positions]
-
-with tab1:
-    st.subheader("تحليل الأبعاد العشرة المباشر (10D Kalman Scan)")
-    cols = st.columns(len(assets)) if assets else []
-    for idx, epic in enumerate(assets):
-        analysis = analyses_cache.get(epic)
-        if analysis:
-            in_cd = is_in_cooldown(epic, st.session_state.memory_data, cooldown_minutes)
-            with cols[idx]:
-                color = "#00ff88" if (analysis["confidence"] >= active_conf_threshold and not in_cd) else "#8b949e"
-                cd_badge = "⏳ تهدئة" if in_cd else "🟢 جاهز"
-                st.markdown(f"""
-                <div class="sniper-card" style="border-left-color: {color};">
-                    <h4>{epic} — {analysis['direction']} ({cd_badge})</h4>
-                    <p><b>السعر:</b> {analysis['price']}</p>
-                    <p><b>نسبة الثقة:</b> {analysis['confidence']}%</p>
-                    <p><b>RSI:</b> {analysis['rsi']} | <b>RVOL:</b> {analysis['rvol']}</p>
-                </div>
-                """, unsafe_allow_html=True)
-
-                if auto_trade and not in_cd and analysis["confidence"] >= active_conf_threshold and epic not in open_epics:
-                    ok, ref = execute_sniper_trade(
-                        cst, token, analysis, risk_per_trade, balance, st.session_state.memory_data
-                    )
-                    if ok:
-                        st.success(f"🎯 تم قنص صفقة {analysis['direction']} على {epic}!")
-
-    st.subheader("📋 الصفقات المفتوحة (مع حالة حماية Break-Even على السيرفر)")
-    if open_pos_summary:
-        st.dataframe(pd.DataFrame(open_pos_summary), use_container_width=True)
-    else:
-        st.info("لا توجد صفقات مفتوحة حالياً — القناص يراقب السوق بصمت.")
-
-with tab2:
-    st.subheader("⚖️ أوزان المؤشرات الحالية (تتعدل ذاتياً مع كل صفقة)")
-    weights_df = pd.DataFrame([
-        {"المؤشر": k, "الوزن الحالي (%)": v}
-        for k, v in st.session_state.memory_data["weights"].items()
-    ])
-    st.bar_chart(weights_df.set_index("المؤشر"))
-
-    st.subheader("💡 دروس السوق المستخلصة ذاتياً (AI Lessons)")
-    lessons = st.session_state.memory_data.get("ai_lessons", [])
-    if lessons:
-        for l in reversed(lessons[-5:]):
-            st.info(f"**[{l['date']}] {l['epic']} ({l['result']}):** {l['lesson']}")
-    else:
-        st.write("سيبدأ القناص بكتابة الدروس التي يتعلمها هنا مع أول صفقة مغلقة.")
-
-    st.subheader("📚 الصندوق الأسود — سجل الصفقات الحقيقية (بدون تكرار أو SWAP)")
-    closed = st.session_state.memory_data["closed_trades"]
-    if closed:
-        st.dataframe(pd.DataFrame(closed), use_container_width=True)
-    else:
-        st.info("لم تُسجل صفقات مغلقة بعد.")
-
-with tab3:
-    st.subheader("🎙️ المستشار الذكي — تكلم مع القناص بالصوت والكتابة")
-    ctx = json.dumps({
-        "balance": balance,
-        "total_open_pnl": pnl_open,
-        "open_positions_count": len(open_pos_summary),
-        "open_positions": open_pos_summary,
-        "auto_conf_threshold": active_conf_threshold,
-        "cooldown_minutes": cooldown_minutes,
-        "weights": st.session_state.memory_data["weights"],
-        "recent_lessons": st.session_state.memory_data.get("ai_lessons", [])[-5:],
-        "recent_closed_trades": st.session_state.memory_data["closed_trades"][-5:]
-    }, ensure_ascii=False)
-
-    audio_value = st.audio_input("🎤 اضغط للتحدث مع القناص مباشرة")
-    send_audio = st.button("🎧 إرسال الصوت للقناص") if audio_value is not None else False
-    user_q = st.text_input("أو اكتب سؤالك هنا:")
-    send_text = st.button("إرسال السؤال المكتوب")
-
-    ans = None
-    used_model = ""
-    if audio_value is not None and (send_audio or True):
-        if not GEMINI_API_KEY:
-            st.error("⚠️ مفتاح GEMINI_API_KEY غير مضاف في Secrets.")
-        else:
-            with st.spinner("🎧 القناص يسمعك ويحلل سؤالك..."):
-                genai.configure(api_key=GEMINI_API_KEY)
-                mime_t = getattr(audio_value, "type", None) or "audio/wav"
-                last_err = ""
-                for m in get_available_gemini_models(GEMINI_API_KEY)[:3]:
-                    try:
-                        model = genai.GenerativeModel(m)
-                        response = model.generate_content([
-                            f"أنت مساعد تداول كمي خبير لنظام 10D Sniper Core V5.0. بيانات الحساب والصفقات المفتوحة الآن والذاكرة: {ctx}. أجب بدقة واختصار باللغة العربية بدون ماركداون.",
-                            {"mime_type": mime_t, "data": audio_value.getvalue()}
-                        ], request_options={"timeout": 45})
-                        ans = response.text
-                        used_model = m
-                        break
-                    except Exception as e:
-                        last_err = f"[{m}] {e}"
-                        continue
-                if not ans and last_err:
-                    st.error(f"❌ سبب عدم رد القناص على الصوت: {last_err}")
-    elif send_text and user_q:
-        with st.spinner("🧠 جاري التفكير..."):
-            ans, used_model = ask_gemini_advisor(user_q, ctx)
-
-    if ans:
-        st.success(f"رد القناص ({used_model}):")
-        st.write(ans)
-        try:
-            tts = gTTS(text=ans.replace("*", "").replace("#", ""), lang="ar")
-            fp = io.BytesIO()
-            tts.write_to_fp(fp)
-            fp.seek(0)
-            st.audio(fp, format="audio/mp3", autoplay=True)
-        except Exception as e:
-            st.warning(f"تعذر تشغيل الصوت المسموع: {e}")
-
-if audio_value is None:
-    time.sleep(20)
-    st.rerun()
+            if close_position_now(cst, token
