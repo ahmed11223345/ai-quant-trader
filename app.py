@@ -28,12 +28,12 @@ st.markdown("""
 # ==========================================
 # 2. تحميل المفاتيح السرية (Secrets)
 # ==========================================
-CAPITAL_API_KEY = st.secrets.get("CAPITAL_API_KEY", "")
-CAPITAL_IDENTIFIER = st.secrets.get("CAPITAL_IDENTIFIER", "")
-CAPITAL_PASSWORD = st.secrets.get("CAPITAL_PASSWORD", "")
-GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
-GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
-GITHUB_REPO = st.secrets.get("GITHUB_REPO", "ahmed11223345/ai-quant-trader")
+CAPITAL_API_KEY = str(st.secrets.get("CAPITAL_API_KEY", "")).strip()
+CAPITAL_IDENTIFIER = str(st.secrets.get("CAPITAL_IDENTIFIER", "")).strip()
+CAPITAL_PASSWORD = str(st.secrets.get("CAPITAL_PASSWORD", "")).strip()
+GEMINI_API_KEY = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+GITHUB_TOKEN = str(st.secrets.get("GITHUB_TOKEN", "")).strip()
+GITHUB_REPO = str(st.secrets.get("GITHUB_REPO", "ahmed11223345/ai-quant-trader")).strip().strip("/")
 
 BASE_URL = "https://demo-api-capital.backend-capital.com/api/v1"
 MEMORY_FILE_PATH = "sniper_memory.json"
@@ -133,10 +133,14 @@ def analyze_news_sentiment(epic, api_key):
             continue
     return {"bias": "NEUTRAL", "score": 0, "summary": "تعذر تحليل الأخبار مؤقتاً — تم التخطي بأمان.", "headlines": headlines}
 
+def get_github_url():
+    repo = str(GITHUB_REPO).strip().strip("/")
+    return f"[https://api.github.com/repos/](https://api.github.com/repos/){repo}/contents/{MEMORY_FILE_PATH}"
+
 def get_github_sha():
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return None
-    url = f"[https://api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
+    url = get_github_url()
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     try:
         res = requests.get(url, headers=headers, timeout=10)
@@ -160,7 +164,7 @@ def load_github_memory():
     }
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return default_data
-    url = f"[https://api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
+    url = get_github_url()
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     try:
         res = requests.get(url, headers=headers, timeout=10)
@@ -188,7 +192,7 @@ def load_github_memory():
 def save_github_memory(memory_data):
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return False
-    url = f"[https://api.github.com/repos/](https://api.github.com/repos/){GITHUB_REPO}/contents/{MEMORY_FILE_PATH}"
+    url = get_github_url()
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     memory_data["last_updated"] = datetime.now(timezone.utc).isoformat()
     encoded_content = base64.b64encode(
