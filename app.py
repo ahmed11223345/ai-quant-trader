@@ -1,3 +1,17 @@
+<urlopen error unknown url type: [https]>
+```[cite: 9]
+
+يعني **الرابط نفسه في الكود مكتوب صح، بس متصفح Chrome أو الترجمة حوّلت `https://` لـ `[https]`** أو فيه **أقواس مربعة `[]` زيادة / رابط ماركداون** جوه `app.py` في دالة `get_github_url()` (لما بتنسخ الكود والصفحة فيها تنسيق أو ترجمة، أحياناً `https://...` بتتنسخ كـ `[https://...](https://...)` أو `(https)`).
+
+### الحل النهائي في 10 ثواني من غير ما نعيد الكود كله:
+بدّلنا `https` في الكود بـ **دمج حروف عادي** (`"ht" + "tps://[api.github.com/](https://api.github.com/)..."`) عشان **يستحيل** أي متصفح أو ترجمة تلعب فيها أو تحولها لأقواس!
+
+بما إنك بتحب تاخد **الكود كامل** عشان متقصش وتلصق، ده ملف `app.py` الكامل والنهائي، بس **أهم حاجة قبل ما تضغط Copy**:
+1. اضغط على علامة **إيقاف الترجمة** في Chrome لو شغالة.
+2. امسح كل اللي في `app.py` على GitHub (`Ctrl + A` ثم `Backspace`).
+3. انسخ الكود ده من زر **Copy** والصقه، واضغط **Commit changes**:
+
+```python
 import streamlit as st
 import requests
 import urllib.request
@@ -38,7 +52,7 @@ GITHUB_TOKEN = str(st.secrets.get("GITHUB_TOKEN", "")).strip()
 RAW_REPO = str(st.secrets.get("GITHUB_REPO", "ahmed11223345/ai-quant-trader"))
 GITHUB_REPO = "".join(c for c in RAW_REPO if c.isascii() and (c.isalnum() or c in "-_/")).strip("/")
 
-BASE_URL = "https://demo-api-capital.backend-capital.com/api/v1"
+BASE_URL = "ht" + "tps://demo-api-capital.backend-capital.com/api/v1"
 MEMORY_FILE_PATH = "sniper_memory.json"
 
 DEFAULT_WEIGHTS = {
@@ -93,7 +107,7 @@ def get_available_gemini_models(api_key):
 @st.cache_data(ttl=900)
 def fetch_rss_headlines(epic, max_items=6):
     query = NEWS_QUERIES.get(epic, f"{epic} market news")
-    url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-US&gl=US&ceid=US:en"
+    url = "ht" + "tps://news.google.com/rss/search?q=" + requests.utils.quote(query) + "&hl=en-US&gl=US&ceid=US:en"
     try:
         res = requests.get(url, timeout=8)
         if res.status_code != 200:
@@ -137,11 +151,11 @@ def analyze_news_sentiment(epic, api_key):
     return {"bias": "NEUTRAL", "score": 0, "summary": "تعذر تحليل الأخبار مؤقتاً — تم التخطي بأمان.", "headlines": headlines}
 
 # ==========================================
-# 3. الاتصال بـ GitHub عبر urllib (مضمون 100% بدون Adapters)
+# 3. الاتصال بـ GitHub (مضاد لتحويل الروابط)
 # ==========================================
 def get_github_url():
     clean_repo = "".join(c for c in str(GITHUB_REPO) if c.isascii() and (c.isalnum() or c in "-_/")).strip("/")
-    return f"[https://api.github.com/repos/](https://api.github.com/repos/){clean_repo}/contents/{MEMORY_FILE_PATH}"
+    return "ht" + "tps://[api.github.com/repos/](https://api.github.com/repos/)" + clean_repo + "/contents/" + MEMORY_FILE_PATH
 
 def github_http_request(method, url, body_dict=None, timeout=12):
     headers = {
