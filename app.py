@@ -1,6 +1,7 @@
 import streamlit as st
 import requests
-from requests.adapters import HTTPAdapter
+import urllib.request
+import urllib.error
 import pandas as pd
 import numpy as np
 import time
@@ -58,15 +59,6 @@ NEWS_QUERIES = {
     "OIL_CRUDE": "crude oil WTI price OPEC news"
 }
 
-def make_https_session():
-    s = requests.Session()
-    adapter = HTTPAdapter(max_retries=2)
-    s.mount("https://", adapter)
-    s.mount("http://", adapter)
-    return s
-
-GH_SESSION = make_https_session()
-
 @st.cache_data(ttl=3600)
 def get_available_gemini_models(api_key):
     if not api_key:
@@ -103,7 +95,7 @@ def fetch_rss_headlines(epic, max_items=6):
     query = NEWS_QUERIES.get(epic, f"{epic} market news")
     url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-US&gl=US&ceid=US:en"
     try:
-        res = GH_SESSION.get(url, timeout=8)
+        res = requests.get(url, timeout=8)
         if res.status_code != 200:
             return []
         root = ET.fromstring(res.content)
@@ -144,21 +136,38 @@ def analyze_news_sentiment(epic, api_key):
             continue
     return {"bias": "NEUTRAL", "score": 0, "summary": "تعذر تحليل الأخبار مؤقتاً — تم التخطي بأمان.", "headlines": headlines}
 
+# ==========================================
+# 3. الاتصال بـ GitHub عبر urllib (مضمون 100% بدون Adapters)
+# ==========================================
 def get_github_url():
     clean_repo = "".join(c for c in str(GITHUB_REPO) if c.isascii() and (c.isalnum() or c in "-_/")).strip("/")
-    return "[https://api.github.com/repos/](https://api.github.com/repos/)" + clean_repo + "/contents/" + MEMORY_FILE_PATH
+    return f"[https://api.github.com/repos/](https://api.github.com/repos/){clean_repo}/contents/{MEMORY_FILE_PATH}"
+
+def github_http_request(method, url, body_dict=None, timeout=12):
+    headers = {
+        "Authorization": f"token {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github.v3+json",
+        "User-Agent": "10D-Sniper-Bot/5.1"
+    }
+    data_bytes = None
+    if body_dict is not None:
+        data_bytes = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception as e:
+        return 0, str(e)
 
 def get_github_sha():
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return None
-    url = get_github_url()
-    headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
-    try:
-        res = GH_SESSION.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
-            return res.json().get("sha")
-    except Exception:
-        pass
+    status, payload = github_http_request("GET", get_github_url(), timeout=10)
+    if status == 200 and isinstance(payload, dict):
+        return payload.get("sha")
     return None
 
 def load_github_memory():
@@ -175,12 +184,9 @@ def load_github_memory():
     }
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return default_data
-    url = get_github_url()
-    headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
-    try:
-        res = GH_SESSION.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
-            payload = res.json()
+    status, payload = github_http_request("GET", get_github_url(), timeout=10)
+    if status == 200 and isinstance(payload, dict):
+        try:
             content = base64.b64decode(payload["content"]).decode("utf-8")
             data = json.loads(content)
             for k, v in DEFAULT_WEIGHTS.items():
@@ -193,18 +199,19 @@ def load_github_memory():
             data.setdefault("closed_trades", [])
             data.setdefault("ai_lessons", [])
             return data
-        elif res.status_code == 404:
-            save_github_memory(default_data)
-            return default_data
-    except Exception as e:
-        st.sidebar.warning(f"تنبيه قراءة الذاكرة: {e}")
+        except Exception as e:
+            st.sidebar.warning(f"تنبيه قراءة محتوى الذاكرة: {e}")
+    elif status == 404:
+        save_github_memory(default_data)
+        return default_data
+    elif status == 0:
+        st.sidebar.warning(f"تنبيه قراءة الذاكرة: {payload}")
     return default_data
 
 def save_github_memory(memory_data):
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return False
     url = get_github_url()
-    headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     memory_data["last_updated"] = datetime.now(timezone.utc).isoformat()
     encoded_content = base64.b64encode(
         json.dumps(memory_data, indent=2, ensure_ascii=False).encode("utf-8")
@@ -217,14 +224,13 @@ def save_github_memory(memory_data):
         }
         if current_sha:
             body["sha"] = current_sha
-        try:
-            res = GH_SESSION.put(url, headers=headers, json=body, timeout=12)
-            if res.status_code in [200, 201]:
-                return True
-            elif res.status_code == 409 and attempt == 0:
-                time.sleep(0.8)
-                continue
-        except Exception:
+        status, _ = github_http_request("PUT", url, body_dict=body, timeout=12)
+        if status in [200, 201]:
+            return True
+        elif status == 409 and attempt == 0:
+            time.sleep(0.8)
+            continue
+        else:
             time.sleep(0.8)
     return False
 
@@ -286,7 +292,7 @@ def get_capital_session(force_refresh=False):
     payload = {"identifier": CAPITAL_IDENTIFIER, "password": CAPITAL_PASSWORD, "encryptedPassword": False}
     for _ in range(3):
         try:
-            res = GH_SESSION.post(url, headers=headers, json=payload, timeout=12)
+            res = requests.post(url, headers=headers, json=payload, timeout=12)
             if res.status_code == 200:
                 cst = res.headers.get("CST")
                 token = res.headers.get("X-SECURITY-TOKEN")
@@ -301,7 +307,7 @@ def capital_request(method, endpoint, cst, token, params=None, json_data=None):
     url = f"{BASE_URL}{endpoint}"
     headers = {"CST": cst, "X-SECURITY-TOKEN": token, "Content-Type": "application/json"}
     try:
-        res = GH_SESSION.request(method, url, headers=headers, params=params, json=json_data, timeout=10)
+        res = requests.request(method, url, headers=headers, params=params, json=json_data, timeout=10)
         if res.status_code in [200, 201]:
             return res.json()
     except Exception:
